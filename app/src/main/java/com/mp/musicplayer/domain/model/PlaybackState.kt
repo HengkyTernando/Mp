@@ -1,0 +1,18 @@
+package com.mp.musicplayer.domain.model
+
+enum class RepeatMode {
+    OFF,
+    ALL,
+    ONE
+}
+
+data class PlaybackState(
+    val currentTrack: Track? = null,
+    val queue: List<Track> = emptyList(),
+    val currentIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val currentPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF
+)

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep Dark Space Background -->
+    <path
+        android:fillColor="#08080A"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Glassmorphism Card Body -->
+    <path
+        android:fillColor="#1C1C24"
+        android:pathData="M34,14 L74,14 C85.046,14 94,22.954 94,34 L94,74 C94,85.046 85.046,94 74,94 L34,94 C22.954,94 14,85.046 14,74 L14,34 C14,22.954 22.954,14 34,14 Z" />
+
+    <!-- Inner Glass Gradient Reflection (Top-Left Sheen) -->
+    <path
+        android:fillColor="#22FFFFFF"
+        android:pathData="M34,14 L74,14 C85.046,14 94,22.954 94,34 L94,48 L14,70 L14,34 C14,22.954 22.954,14 34,14 Z" />
+
+    <!-- Glass Specular Highlight Curve -->
+    <path
+        android:fillColor="#38FFFFFF"
+        android:pathData="M34,15 L74,15 C84.493,15 93,23.507 93,34 L93,36 C93,25.507 84.493,17 74,17 L34,17 C23.507,17 15,25.507 15,36 L15,34 C15,23.507 23.507,15 34,15 Z" />
+
+    <!-- Outer Frosted Glass Border Rim -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#48FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M34,14 L74,14 C85.046,14 94,22.954 94,34 L94,74 C94,85.046 85.046,94 74,94 L34,94 C22.954,94 14,85.046 14,74 L14,34 C14,22.954 22.954,14 34,14 Z" />
+
+</vector>
