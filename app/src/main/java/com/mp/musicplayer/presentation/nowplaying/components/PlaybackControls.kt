@@ -7,7 +7,10 @@ import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,18 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,30 +35,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mp.musicplayer.R
+import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.RepeatMode
-import com.mp.musicplayer.presentation.components.GlassSurface
 import com.mp.musicplayer.presentation.components.formatTrackDuration
 import com.mp.musicplayer.presentation.theme.ActiveCyan
+import com.mp.musicplayer.presentation.theme.GlassBorder
 import com.mp.musicplayer.presentation.theme.GlassFillElevated
 import com.mp.musicplayer.presentation.theme.TextPrimary
-import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaybackProgressSection(
-    currentPositionMs: Long,
-    durationMs: Long,
-    progress: Float,
+    progressFlow: StateFlow<PlaybackProgress>,
     audioSpec: String?,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val playbackProgress by progressFlow.collectAsStateWithLifecycle()
+    val currentPositionMs = playbackProgress.currentPositionMs
+    val durationMs = playbackProgress.durationMs
+    val progress = playbackProgress.progress
+
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(progress) }
 
@@ -160,7 +159,7 @@ fun PlaybackControlsRow(
     ) {
         IconButton(onClick = onToggleShuffle) {
             Icon(
-                imageVector = Icons.Rounded.Shuffle,
+                painter = painterResource(R.drawable.ic_shuffle),
                 contentDescription = "Shuffle",
                 tint = if (shuffleEnabled) ActiveCyan else Color.White.copy(alpha = 0.75f),
                 modifier = Modifier.size(24.dp)
@@ -169,7 +168,7 @@ fun PlaybackControlsRow(
 
         IconButton(onClick = onPrevious) {
             Icon(
-                imageVector = Icons.Rounded.SkipPrevious,
+                painter = painterResource(R.drawable.ic_skip_previous),
                 contentDescription = "Previous",
                 tint = Color.White,
                 modifier = Modifier.size(36.dp)
@@ -178,7 +177,9 @@ fun PlaybackControlsRow(
 
         IconButton(onClick = onTogglePlayPause) {
             Icon(
-                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                painter = painterResource(
+                    if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow
+                ),
                 contentDescription = if (isPlaying) "Pause" else "Play",
                 tint = Color.White,
                 modifier = Modifier.size(36.dp)
@@ -187,7 +188,7 @@ fun PlaybackControlsRow(
 
         IconButton(onClick = onNext) {
             Icon(
-                imageVector = Icons.Rounded.SkipNext,
+                painter = painterResource(R.drawable.ic_skip_next),
                 contentDescription = "Next",
                 tint = Color.White,
                 modifier = Modifier.size(36.dp)
@@ -196,11 +197,13 @@ fun PlaybackControlsRow(
 
         IconButton(onClick = onCycleRepeat) {
             Icon(
-                imageVector = if (repeatMode == RepeatMode.ONE) {
-                    Icons.Rounded.RepeatOne
-                } else {
-                    Icons.Rounded.Repeat
-                },
+                painter = painterResource(
+                    if (repeatMode == RepeatMode.ONE) {
+                        R.drawable.ic_repeat_one
+                    } else {
+                        R.drawable.ic_repeat
+                    }
+                ),
                 contentDescription = "Repeat",
                 tint = if (repeatMode != RepeatMode.OFF) ActiveCyan else Color.White.copy(alpha = 0.75f),
                 modifier = Modifier.size(24.dp)
@@ -250,7 +253,7 @@ fun VolumeControlRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeDown,
+            painter = painterResource(R.drawable.ic_volume_down),
             contentDescription = "Volume Down",
             tint = Color.White.copy(alpha = 0.60f),
             modifier = Modifier.size(18.dp)
@@ -278,7 +281,7 @@ fun VolumeControlRow(
         )
 
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+            painter = painterResource(R.drawable.ic_volume_up),
             contentDescription = "Volume Up",
             tint = Color.White.copy(alpha = 0.60f),
             modifier = Modifier.size(18.dp)
@@ -288,25 +291,25 @@ fun VolumeControlRow(
 
 @Composable
 fun BottomGlassPanel(
-    hazeState: HazeState,
     showLyricsSheet: Boolean,
     deviceName: String,
     onAudioOutputClick: () -> Unit,
     onLyricsToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pillShape = remember { RoundedCornerShape(24.dp) }
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        GlassSurface(
-            hazeState = hazeState,
-            shape = RoundedCornerShape(24.dp),
-            backgroundColor = GlassFillElevated,
+        Box(
             modifier = Modifier
                 .width(180.dp)
                 .height(48.dp)
+                .clip(pillShape)
+                .background(GlassFillElevated)
+                .border(width = 1.dp, color = GlassBorder, shape = pillShape)
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -315,7 +318,7 @@ fun BottomGlassPanel(
             ) {
                 IconButton(onClick = onAudioOutputClick) {
                     Icon(
-                        imageVector = Icons.Rounded.Headphones,
+                        painter = painterResource(R.drawable.ic_headphones),
                         contentDescription = "Audio Output",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
@@ -324,7 +327,7 @@ fun BottomGlassPanel(
 
                 IconButton(onClick = onLyricsToggle) {
                     Icon(
-                        imageVector = Icons.Rounded.FormatQuote,
+                        painter = painterResource(R.drawable.ic_format_quote),
                         contentDescription = "Lyrics",
                         tint = if (showLyricsSheet) ActiveCyan else Color.White,
                         modifier = Modifier.size(22.dp)

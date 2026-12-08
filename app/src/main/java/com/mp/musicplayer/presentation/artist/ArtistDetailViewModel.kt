@@ -1,5 +1,6 @@
 package com.mp.musicplayer.presentation.artist
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mp.musicplayer.domain.model.Track
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 sealed interface ArtistDetailUiState {
     data object Loading : ArtistDetailUiState
     data object Empty : ArtistDetailUiState
+    @Immutable
     data class Success(
         val artistName: String,
         val albumArtUri: String?,

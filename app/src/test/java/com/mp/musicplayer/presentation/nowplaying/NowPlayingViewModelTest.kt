@@ -2,6 +2,7 @@ package com.mp.musicplayer.presentation.nowplaying
 
 import com.mp.musicplayer.domain.model.FavoriteTrack
 import com.mp.musicplayer.domain.model.LyricLine
+import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.PlaybackState
 import com.mp.musicplayer.domain.model.Playlist
 import com.mp.musicplayer.domain.model.Track
@@ -85,6 +86,7 @@ class NowPlayingViewModelTest {
         )
 
         val collectJob = launch { viewModel.uiState.collect {} }
+        val lyricJob = launch { viewModel.activeLyricIndex.collect {} }
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -92,10 +94,11 @@ class NowPlayingViewModelTest {
         assertTrue(state.isPlaying)
         assertTrue(state.isFavorite)
         assertEquals(3, state.lyrics.size)
-        assertEquals(1, state.activeLyricIndex)
+        assertEquals(1, viewModel.activeLyricIndex.value)
         assertEquals("🎧 320 kbps • 44.1 kHz", state.audioSpec)
 
         collectJob.cancel()
+        lyricJob.cancel()
     }
 
     @Test
@@ -160,6 +163,7 @@ class NowPlayingViewModelTest {
         )
 
         val collectJob = launch { viewModel.uiState.collect {} }
+        val lyricJob = launch { viewModel.activeLyricIndex.collect {} }
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.lyrics.isEmpty())
 
@@ -169,9 +173,10 @@ class NowPlayingViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(1, state.lyrics.size)
         assertEquals("Imported lyric line", state.lyrics.first().text)
-        assertEquals(0, state.activeLyricIndex)
+        assertEquals(0, viewModel.activeLyricIndex.value)
 
         collectJob.cancel()
+        lyricJob.cancel()
     }
 
     private class FakePlaybackController(
@@ -179,6 +184,14 @@ class NowPlayingViewModelTest {
     ) : PlaybackController {
         private val _playbackState = MutableStateFlow(initialState)
         override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+        private val _playbackProgress = MutableStateFlow(
+            PlaybackProgress(
+                currentPositionMs = initialState.currentPositionMs,
+                durationMs = initialState.durationMs
+            )
+        )
+        override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
 
         override fun playTracks(tracks: List<Track>, startIndex: Int, shuffle: Boolean) = Unit
         override fun playTrack(track: Track, queue: List<Track>) = Unit

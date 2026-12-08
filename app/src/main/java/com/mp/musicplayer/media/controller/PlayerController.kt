@@ -8,63 +8,47 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.PlaybackState
 import com.mp.musicplayer.domain.model.RepeatMode
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.domain.repository.PlaybackController
 import com.mp.musicplayer.media.service.PlaybackService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Wrapper around Media3 [MediaController] connected to [PlaybackService].
- * Exposes reactive playback state flows and high-level playback commands.
+ * Separates high-frequency [playbackProgress] ticks from structural [playbackState] updates
+ * so UI components only recompose when their relevant slice changes.
  */
 class PlayerController(
-    private val context: Context
+    context: Context
 ) : PlaybackController {
 
+    private val appContext: Context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
-    val currentTrack: StateFlow<Track?> = playbackState
-        .map { it.currentTrack }
-        .stateIn(scope, SharingStarted.Eagerly, null)
-
-    val isPlaying: StateFlow<Boolean> = playbackState
-        .map { it.isPlaying }
-        .stateIn(scope, SharingStarted.Eagerly, false)
-
-    val progress: StateFlow<Float> = playbackState
-        .map { state ->
-            if (state.durationMs > 0L) {
-                (state.currentPositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-        }
-        .stateIn(scope, SharingStarted.Eagerly, 0f)
-
-    val queue: StateFlow<List<Track>> = playbackState
-        .map { it.queue }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    private val _playbackProgress = MutableStateFlow(PlaybackProgress())
+    override val playbackProgress: StateFlow<PlaybackProgress> = _playbackProgress.asStateFlow()
 
     private var mediaController: MediaController? = null
     private val controllerMutex = Mutex()
@@ -111,7 +95,9 @@ class PlayerController(
         scope.launch {
             val controller = ensureController() ?: return@launch
             currentQueue = tracks
-            val mediaItems = tracks.map { it.toMediaItem() }
+            val mediaItems = withContext(Dispatchers.Default) {
+                tracks.map { it.toMediaItem() }
+            }
 
             controller.shuffleModeEnabled = shuffle
             controller.setMediaItems(mediaItems, safeIndex, 0L)
@@ -188,7 +174,10 @@ class PlayerController(
             val duration = controller.duration.takeIf { it > 0L } ?: _playbackState.value.durationMs
             val clamped = positionMs.coerceIn(0L, duration.coerceAtLeast(0L))
             controller.seekTo(clamped)
-            _playbackState.update { it.copy(currentPositionMs = clamped) }
+            _playbackProgress.update {
+                if (it.currentPositionMs == clamped && it.durationMs == duration) it
+                else it.copy(currentPositionMs = clamped, durationMs = duration)
+            }
         }
     }
 
@@ -217,6 +206,7 @@ class PlayerController(
         mediaController?.removeListener(playerListener)
         mediaController?.release()
         mediaController = null
+        scope.cancel()
     }
 
     private suspend fun ensureController(): MediaController? {
@@ -227,10 +217,10 @@ class PlayerController(
 
             try {
                 val sessionToken = SessionToken(
-                    context,
-                    ComponentName(context, PlaybackService::class.java)
+                    appContext,
+                    ComponentName(appContext, PlaybackService::class.java)
                 )
-                val controller = MediaController.Builder(context, sessionToken)
+                val controller = MediaController.Builder(appContext, sessionToken)
                     .buildAsync()
                     .await()
                 controller.addListener(playerListener)
@@ -240,6 +230,8 @@ class PlayerController(
                     startPositionPolling()
                 }
                 controller
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 null
             }
@@ -250,7 +242,10 @@ class PlayerController(
         if (positionPollingJob?.isActive == true) return
         positionPollingJob = scope.launch {
             while (isActive) {
-                syncPositionOnly()
+                // Skip binder polling when no UI observer is subscribed to progress ticks.
+                if (_playbackProgress.subscriptionCount.value > 0) {
+                    syncPositionOnly()
+                }
                 delay(POSITION_POLL_INTERVAL_MS)
             }
         }
@@ -268,11 +263,12 @@ class PlayerController(
             ?: _playbackState.value.currentTrack?.duration
             ?: 0L
 
-        _playbackState.update {
-            it.copy(
-                currentPositionMs = position,
-                durationMs = duration
-            )
+        _playbackProgress.update { current ->
+            if (current.currentPositionMs == position && current.durationMs == duration) {
+                current
+            } else {
+                PlaybackProgress(currentPositionMs = position, durationMs = duration)
+            }
         }
     }
 
@@ -287,13 +283,14 @@ class PlayerController(
         val duration = controller.duration.takeIf { it > 0L }
             ?: activeTrack?.duration
             ?: 0L
+        val position = controller.currentPosition.coerceAtLeast(0L)
 
         _playbackState.value = PlaybackState(
             currentTrack = activeTrack,
             queue = currentQueue,
             currentIndex = index,
             isPlaying = controller.isPlaying,
-            currentPositionMs = controller.currentPosition.coerceAtLeast(0L),
+            currentPositionMs = 0L,
             durationMs = duration,
             shuffleEnabled = controller.shuffleModeEnabled,
             repeatMode = when (controller.repeatMode) {
@@ -301,6 +298,10 @@ class PlayerController(
                 Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                 else -> RepeatMode.OFF
             }
+        )
+        _playbackProgress.value = PlaybackProgress(
+            currentPositionMs = position,
+            durationMs = duration
         )
     }
 

@@ -8,5 +8,6 @@ import androidx.compose.runtime.Immutable
 @Immutable
 data class LyricLine(
     val timestampMs: Long,
-    val text: String
+    val text: String,
+    val id: Long = 0L
 )

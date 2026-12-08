@@ -1,6 +1,9 @@
 package com.mp.musicplayer.data.local.lyrics
 
 import com.mp.musicplayer.domain.model.LyricLine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.regex.Pattern
 
 /**
@@ -48,7 +51,9 @@ object LrcParser {
             }
         }
 
-        return lyricLines.sortedBy { it.timestampMs }
+        return lyricLines
+            .sortedBy { it.timestampMs }
+            .mapIndexed { idx, line -> line.copy(id = idx.toLong() + 1L) }
     }
 
     /**
@@ -61,8 +66,19 @@ object LrcParser {
         if (synced.isNotEmpty()) return synced
 
         return content.lines()
+            .asSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .map { LyricLine(timestampMs = -1L, text = it) }
+            .mapIndexed { idx, text ->
+                LyricLine(timestampMs = -1L, text = text, id = idx.toLong() + 1L)
+            }
+            .toList()
+    }
+
+    suspend fun parseFlexibleAsync(
+        content: String?,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default
+    ): List<LyricLine> = withContext(dispatcher) {
+        parseFlexible(content)
     }
 }

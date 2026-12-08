@@ -18,13 +18,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,28 +32,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.components.formatTrackDuration
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.DividerSubtle
-import com.mp.musicplayer.presentation.theme.GlassBorder
-import com.mp.musicplayer.presentation.theme.GlassFill
-import com.mp.musicplayer.presentation.theme.SurfaceDark
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun SearchScreen(
     onTrackClick: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
+    onTrackOptionClick: (Track) -> Unit = {},
     viewModel: SearchViewModel = koinViewModel()
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -66,13 +55,13 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(BackgroundBlack)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         Text(
             text = "Search",
             style = MaterialTheme.typography.headlineLarge,
-            color = TextPrimary,
+            color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
         )
 
@@ -94,9 +83,9 @@ fun SearchScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Cari lagu, artis, atau album lokal di perangkat Anda.",
+                    text = "Search for local songs, artists, or albums on your device.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else if (results.isEmpty()) {
@@ -107,9 +96,9 @@ fun SearchScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Tidak ada lagu yang cocok untuk \"$query\".",
+                    text = "No songs found matching \"$query\".",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
@@ -124,7 +113,8 @@ fun SearchScreen(
                 ) { track ->
                     SearchTrackItem(
                         track = track,
-                        onClick = { onTrackClick(track, results) }
+                        onClick = { onTrackClick(track, results) },
+                        onOptionClick = { onTrackOptionClick(track) }
                     )
                 }
             }
@@ -138,24 +128,28 @@ private fun SearchInputField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = CircleShape
     Row(
         modifier = modifier
-            .height(46.dp)
+            .height(52.dp)
             .clip(shape)
-            .background(GlassFill)
-            .border(width = 1.dp, color = GlassBorder, shape = shape)
-            .padding(horizontal = 12.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                shape = shape
+            )
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Rounded.Search,
+            painter = painterResource(R.drawable.ic_search),
             contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(20.dp)
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
         )
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
         Box(
             modifier = Modifier.weight(1f),
@@ -163,9 +157,9 @@ private fun SearchInputField(
         ) {
             if (query.isEmpty()) {
                 Text(
-                    text = "Songs, Artists, Albums",
+                    text = "Songs, Artists, Albums...",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextTertiary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -173,8 +167,10 @@ private fun SearchInputField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary),
-                cursorBrush = SolidColor(ActiveCyan),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -185,9 +181,9 @@ private fun SearchInputField(
                 modifier = Modifier.size(28.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    painter = painterResource(R.drawable.ic_close),
                     contentDescription = "Clear search",
-                    tint = TextTertiary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -212,35 +208,17 @@ private fun SearchTrackItem(
                 .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            TrackArtworkImage(
+                albumArtUri = track.albumArtUri,
+                contentDescription = track.album,
+                targetSizePx = 144,
+                fallbackIconRes = R.drawable.ic_music_note,
+                fallbackIconSize = 22.dp,
+                crossfade = false,
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(SurfaceDark),
-                contentAlignment = Alignment.Center
-            ) {
-                if (track.albumArtUri != null) {
-                    SubcomposeAsyncImage(
-                        model = track.albumArtUri,
-                        contentDescription = track.album,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        error = {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = TextTertiary
-                            )
-                        }
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = TextTertiary
-                    )
-                }
-            }
+                    .clip(RoundedCornerShape(12.dp))
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -251,14 +229,14 @@ private fun SearchTrackItem(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${track.artist} · ${track.album}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -269,7 +247,7 @@ private fun SearchTrackItem(
             Text(
                 text = formatTrackDuration(track.duration),
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary
+                color = MaterialTheme.colorScheme.outline
             )
 
             IconButton(
@@ -277,9 +255,9 @@ private fun SearchTrackItem(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    painter = painterResource(R.drawable.ic_more_vert),
                     contentDescription = "Options",
-                    tint = TextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -288,7 +266,7 @@ private fun SearchTrackItem(
         HorizontalDivider(
             modifier = Modifier.padding(start = 80.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }

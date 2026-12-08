@@ -18,11 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,22 +29,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.presentation.components.SwipeBackContainer
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.components.formatTrackDuration
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.DividerSubtle
-import com.mp.musicplayer.presentation.theme.SurfaceDark
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -57,6 +46,7 @@ fun FavoritesScreen(
     onTrackClick: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
+    onTrackOptionClick: (Track) -> Unit = {},
     viewModel: FavoritesViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -68,7 +58,7 @@ fun FavoritesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(BackgroundBlack)
+                .background(MaterialTheme.colorScheme.background)
                 .statusBarsPadding()
         ) {
             Row(
@@ -79,9 +69,9 @@ fun FavoritesScreen(
             ) {
                 IconButton(onClick = triggerBack) {
                     Icon(
-                        imageVector = Icons.Rounded.ChevronLeft,
+                        painter = painterResource(R.drawable.ic_chevron_left),
                         contentDescription = "Back",
-                        tint = ActiveCyan,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -89,7 +79,7 @@ fun FavoritesScreen(
                 Text(
                     text = "Favorites",
                     style = MaterialTheme.typography.headlineLarge,
-                    color = TextPrimary
+                    color = MaterialTheme.colorScheme.onBackground
                 )
             }
 
@@ -99,7 +89,7 @@ fun FavoritesScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        CircularProgressIndicator(color = ActiveCyan)
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -112,23 +102,23 @@ fun FavoritesScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Rounded.Favorite,
+                                painter = painterResource(R.drawable.ic_favorite),
                                 contentDescription = null,
-                                tint = TextTertiary,
+                                tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(56.dp)
                             )
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "Belum Ada Lagu Favorit",
+                                text = "No Favorite Songs",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Tandai lagu favorit Anda dengan menekan ikon bintang pada pemutar lagu.",
+                                text = "Mark songs as favorites by tapping the star icon on the music player.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -147,7 +137,8 @@ fun FavoritesScreen(
                         ) { track ->
                             FavoriteTrackItem(
                                 track = track,
-                                onClick = { onTrackClick(track, state.tracks) }
+                                onClick = { onTrackClick(track, state.tracks) },
+                                onOptionClick = { onTrackOptionClick(track) }
                             )
                         }
                     }
@@ -175,25 +166,17 @@ private fun FavoriteTrackItem(
                 .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val shape = RoundedCornerShape(8.dp)
-            if (track.albumArtUri != null) {
-                SubcomposeAsyncImage(
-                    model = track.albumArtUri,
-                    contentDescription = track.album,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(shape),
-                    loading = { FavoriteArtworkPlaceholder() },
-                    error = { FavoriteArtworkPlaceholder() }
-                )
-            } else {
-                FavoriteArtworkPlaceholder(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(shape)
-                )
-            }
+            TrackArtworkImage(
+                albumArtUri = track.albumArtUri,
+                contentDescription = track.album,
+                targetSizePx = 144,
+                fallbackIconRes = R.drawable.ic_music_note,
+                fallbackIconSize = 22.dp,
+                crossfade = false,
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
 
             Spacer(modifier = Modifier.width(14.dp))
 
@@ -204,7 +187,7 @@ private fun FavoriteTrackItem(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -212,7 +195,7 @@ private fun FavoriteTrackItem(
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -223,7 +206,7 @@ private fun FavoriteTrackItem(
             Text(
                 text = formatTrackDuration(track.duration),
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary
+                color = MaterialTheme.colorScheme.outline
             )
 
             IconButton(
@@ -231,9 +214,9 @@ private fun FavoriteTrackItem(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    painter = painterResource(R.drawable.ic_more_vert),
                     contentDescription = "Options",
-                    tint = TextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -242,26 +225,7 @@ private fun FavoriteTrackItem(
         HorizontalDivider(
             modifier = Modifier.padding(start = 84.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
-        )
-    }
-}
-
-@Composable
-private fun FavoriteArtworkPlaceholder(
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SurfaceDark),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(22.dp)
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }

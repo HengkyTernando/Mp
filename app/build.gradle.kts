@@ -28,6 +28,18 @@ android {
                 "proguard-rules.pro"
             )
         }
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            isDebuggable = false
+        }
     }
 
     compileOptions {
@@ -67,7 +79,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
 
     // Media3 (Offline Audio Playback + MediaSessionService)
@@ -91,6 +102,11 @@ dependencies {
     implementation(libs.haze.materials)
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette.ktx)
+
+    // Networking & Startup / Baseline Profile Installer
+    implementation(libs.okhttp)
+    implementation(libs.androidx.startup.runtime)
+    implementation(libs.androidx.profileinstaller)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

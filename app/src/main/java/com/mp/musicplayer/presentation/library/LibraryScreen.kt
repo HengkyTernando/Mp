@@ -1,10 +1,17 @@
 package com.mp.musicplayer.presentation.library
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,15 +32,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,32 +41,33 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Album
 import com.mp.musicplayer.domain.model.Playlist
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.presentation.components.FilterPill
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.components.formatTrackDuration
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.DividerSubtle
-import com.mp.musicplayer.presentation.theme.SurfaceDark
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
@@ -79,9 +78,11 @@ fun LibraryScreen(
     onArtistClick: (String) -> Unit = {},
     onPlaylistClick: (Long) -> Unit = {},
     onFavoritesClick: () -> Unit = {},
+    onTrackOptionClick: (Track) -> Unit = {},
     viewModel: LibraryViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -90,17 +91,13 @@ fun LibraryScreen(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
-    val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
+    var hasRequestedAudioPermission by rememberSaveable { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val audioGranted = results[audioPermission]
-            ?: (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val audioGranted = granted ||
+            (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
         viewModel.onPermissionResult(audioGranted)
     }
 
@@ -111,11 +108,25 @@ fun LibraryScreen(
         ) == PackageManager.PERMISSION_GRANTED
         viewModel.onPermissionResult(audioGranted)
 
-        val missingPermissions = requiredPermissions.filter { perm ->
-            ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+        if (!audioGranted && !hasRequestedAudioPermission) {
+            hasRequestedAudioPermission = true
+            audioPermissionLauncher.launch(audioPermission)
         }
-        if (missingPermissions.isNotEmpty()) {
-            permissionLauncher.launch(missingPermissions.toTypedArray())
+    }
+
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val audioGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    audioPermission
+                ) == PackageManager.PERMISSION_GRANTED
+                viewModel.onPermissionResult(audioGranted)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -124,7 +135,7 @@ fun LibraryScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(BackgroundBlack)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         Row(
@@ -137,14 +148,14 @@ fun LibraryScreen(
             Text(
                 text = "Library",
                 style = MaterialTheme.typography.headlineLarge,
-                color = TextPrimary
+                color = MaterialTheme.colorScheme.onBackground
             )
 
             IconButton(onClick = onFavoritesClick) {
                 Icon(
-                    imageVector = Icons.Rounded.Star,
+                    painter = painterResource(R.drawable.ic_star),
                     contentDescription = "Favorites",
-                    tint = ActiveCyan,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -155,7 +166,11 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(bottom = 12.dp)
         ) {
-            items(LibraryFilter.entries) { filter ->
+            items(
+                items = LibraryFilter.entries,
+                key = { it.name },
+                contentType = { "filter_pill" }
+            ) { filter ->
                 FilterPill(
                     text = filter.label,
                     selected = filter == selectedFilter,
@@ -170,14 +185,28 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = ActiveCyan)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
 
             is LibraryUiState.Empty -> {
                 LibraryEmptyState(
                     permissionDenied = state.permissionDenied,
-                    onRequestPermission = { permissionLauncher.launch(requiredPermissions) },
+                    onRequestPermission = {
+                        val activity = context.findActivity()
+                        val shouldShowRationale = activity != null &&
+                            ActivityCompat.shouldShowRequestPermissionRationale(activity, audioPermission)
+                        if (hasRequestedAudioPermission && !shouldShowRationale) {
+                            val settingsIntent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null)
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(settingsIntent)
+                        } else {
+                            hasRequestedAudioPermission = true
+                            audioPermissionLauncher.launch(audioPermission)
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -196,7 +225,8 @@ fun LibraryScreen(
                             ) { track ->
                                 TrackListItem(
                                     track = track,
-                                    onClick = { onTrackClick(track, state.tracks) }
+                                    onClick = { onTrackClick(track, state.tracks) },
+                                    onOptionClick = { onTrackOptionClick(track) }
                                 )
                             }
                         }
@@ -247,9 +277,9 @@ fun LibraryScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Belum ada playlist. Buat playlist di tab Mix.",
+                                    text = "No playlists found. Create playlists in the Mix tab.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -298,7 +328,7 @@ private fun TrackListItem(
             ArtworkThumb(
                 albumArtUri = track.albumArtUri,
                 contentDescription = track.album,
-                fallbackIcon = Icons.Rounded.MusicNote,
+                fallbackIconRes = R.drawable.ic_music_note,
                 modifier = Modifier.size(50.dp)
             )
 
@@ -311,7 +341,7 @@ private fun TrackListItem(
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -319,7 +349,7 @@ private fun TrackListItem(
                 Text(
                     text = track.artist,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -330,7 +360,7 @@ private fun TrackListItem(
             Text(
                 text = formatTrackDuration(track.duration),
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary
+                color = MaterialTheme.colorScheme.outline
             )
 
             IconButton(
@@ -338,9 +368,9 @@ private fun TrackListItem(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    painter = painterResource(R.drawable.ic_more_vert),
                     contentDescription = "Options",
-                    tint = TextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -349,7 +379,7 @@ private fun TrackListItem(
         HorizontalDivider(
             modifier = Modifier.padding(start = 84.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }
@@ -373,7 +403,7 @@ private fun AlbumListItem(
             ArtworkThumb(
                 albumArtUri = album.albumArtUri,
                 contentDescription = album.title,
-                fallbackIcon = Icons.Rounded.Album,
+                fallbackIconRes = R.drawable.ic_album,
                 modifier = Modifier.size(50.dp)
             )
 
@@ -383,31 +413,31 @@ private fun AlbumListItem(
                 Text(
                     text = album.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${album.artist} · ${album.trackCount} Lagu",
+                    text = "${album.artist} · ${album.trackCount} Tracks",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = TextTertiary
+                tint = MaterialTheme.colorScheme.outline
             )
         }
 
         HorizontalDivider(
             modifier = Modifier.padding(start = 84.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }
@@ -431,7 +461,7 @@ private fun ArtistListItem(
             ArtworkThumb(
                 albumArtUri = artist.albumArtUri,
                 contentDescription = artist.name,
-                fallbackIcon = Icons.Rounded.Person,
+                fallbackIconRes = R.drawable.ic_person,
                 modifier = Modifier.size(50.dp)
             )
 
@@ -441,31 +471,31 @@ private fun ArtistListItem(
                 Text(
                     text = artist.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${artist.tracks.size} Lagu",
+                    text = "${artist.tracks.size} Tracks",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = TextTertiary
+                tint = MaterialTheme.colorScheme.outline
             )
         }
 
         HorizontalDivider(
             modifier = Modifier.padding(start = 84.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }
@@ -489,7 +519,7 @@ private fun PlaylistListItem(
             ArtworkThumb(
                 albumArtUri = null,
                 contentDescription = playlist.name,
-                fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                fallbackIconRes = R.drawable.ic_queue_music,
                 modifier = Modifier.size(50.dp)
             )
 
@@ -499,31 +529,31 @@ private fun PlaylistListItem(
                 Text(
                     text = playlist.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${playlist.trackIds.size} Lagu",
+                    text = "${playlist.trackIds.size} Tracks",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
-                tint = TextTertiary
+                tint = MaterialTheme.colorScheme.outline
             )
         }
 
         HorizontalDivider(
             modifier = Modifier.padding(start = 84.dp, end = 20.dp),
             thickness = 0.5.dp,
-            color = DividerSubtle
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
     }
 }
@@ -532,43 +562,18 @@ private fun PlaylistListItem(
 private fun ArtworkThumb(
     albumArtUri: String?,
     contentDescription: String,
-    fallbackIcon: ImageVector,
+    @DrawableRes fallbackIconRes: Int,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(8.dp)
-    if (albumArtUri == null) {
-        ArtworkPlaceholder(icon = fallbackIcon, modifier = modifier.clip(shape))
-        return
-    }
-
-    SubcomposeAsyncImage(
-        model = albumArtUri,
+    TrackArtworkImage(
+        albumArtUri = albumArtUri,
         contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
-        modifier = modifier.clip(shape),
-        loading = { ArtworkPlaceholder(icon = fallbackIcon) },
-        error = { ArtworkPlaceholder(icon = fallbackIcon) }
+        targetSizePx = 144,
+        fallbackIconRes = fallbackIconRes,
+        fallbackIconSize = 22.dp,
+        crossfade = false,
+        modifier = modifier.clip(RoundedCornerShape(12.dp))
     )
-}
-
-@Composable
-private fun ArtworkPlaceholder(
-    icon: ImageVector,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(SurfaceDark),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(22.dp)
-        )
-    }
 }
 
 @Composable
@@ -583,27 +588,27 @@ private fun LibraryEmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = Icons.Rounded.LibraryMusic,
+            painter = painterResource(R.drawable.ic_library_music),
             contentDescription = null,
-            tint = TextTertiary,
+            tint = MaterialTheme.colorScheme.outline,
             modifier = Modifier.size(56.dp)
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = if (permissionDenied) "Akses Audio Diperlukan" else "Belum Ada Lagu Lokal",
+            text = if (permissionDenied) "Audio Permission Required" else "No Local Songs Found",
             style = MaterialTheme.typography.titleLarge,
-            color = TextPrimary,
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = if (permissionDenied) {
-                "Izinkan aplikasi membaca file audio lokal agar perpustakaan musik offline Anda dapat ditampilkan."
+                "Allow permission to access local audio files to display your offline music library."
             } else {
-                "Tambahkan file MP3, FLAC, atau AAC ke penyimpanan perangkat Anda."
+                "Add MP3, FLAC, or AAC files to your device storage."
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
 
@@ -613,15 +618,21 @@ private fun LibraryEmptyState(
                 onClick = onRequestPermission,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ActiveCyan,
-                    contentColor = TextPrimary
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
                 Text(
-                    text = "Izinkan Akses Audio",
+                    text = "Open Settings",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

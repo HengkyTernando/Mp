@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -25,16 +28,8 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Unified Predictive Back Animation Container (Android 15 / SDK 35).
  *
- * Handles system back gestures via [PredictiveBackHandler] and toolbar/programmatic
- * back clicks with a consistent scale + fade + morphing corner radius animation.
- *
- * Animation Parameters:
- * - Progress: 0.0f (inactive) to 1.0f (fully popped)
- * - Scale: 1.0f -> 0.90f
- * - Alpha: 1.0f -> 0.80f
- * - Translation X: 0 -> 12% screen width
- * - Corner Radius: 0.dp -> 24.dp
- * - Underlay Scrim: 0.0f -> 0.50f alpha
+ * Reads [progressAnim] strictly inside [graphicsLayer] so predictive back gestures
+ * animate purely in the draw phase without recomposing child screens.
  */
 @Composable
 fun SwipeBackContainer(
@@ -44,33 +39,37 @@ fun SwipeBackContainer(
     content: @Composable (triggerBack: () -> Unit) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val currentOnBackClick by rememberUpdatedState(onBackClick)
     val progressAnim = remember { Animatable(0f) }
 
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val screenWidthPx = remember(density, screenWidthDp) {
+        with(density) { screenWidthDp.dp.toPx() }
+    }
+    val cardShape = remember { RoundedCornerShape(24.dp) }
+    val showUnderlay by remember { derivedStateOf { progressAnim.value > 0.001f } }
 
-    // Helper for toolbar / non-gesture back trigger
-    val triggerBack: () -> Unit = {
-        coroutineScope.launch {
-            progressAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = 220,
-                    easing = FastOutSlowInEasing
+    val triggerBack: () -> Unit = remember(coroutineScope, progressAnim) {
+        {
+            coroutineScope.launch {
+                progressAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = 220,
+                        easing = FastOutSlowInEasing
+                    )
                 )
-            )
-            onBackClick()
+                currentOnBackClick()
+            }
         }
     }
 
-    // Android 15 Predictive Back Handler integration
     PredictiveBackHandler(enabled = enabled) { progressFlow ->
         try {
-            // Track system predictive gesture progress continuously
             progressFlow.collectLatest { backEvent ->
                 progressAnim.snapTo(backEvent.progress)
             }
-            // User released gesture to complete back navigation
             progressAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
@@ -78,9 +77,8 @@ fun SwipeBackContainer(
                     easing = LinearOutSlowInEasing
                 )
             )
-            onBackClick()
+            currentOnBackClick()
         } catch (_: CancellationException) {
-            // User cancelled gesture (dragged back to edge) - smoothly reset state
             progressAnim.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
@@ -91,40 +89,35 @@ fun SwipeBackContainer(
         }
     }
 
-    val progress = progressAnim.value.coerceIn(0f, 1f)
-    val scale = 1.0f - (progress * 0.10f)
-    val alpha = 1.0f - (progress * 0.20f)
-    val translationX = progress * screenWidthPx * 0.12f
-    val cornerRadiusDp = 24.dp * progress
-    val underlayAlpha = 0.50f * progress
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBlack)
     ) {
-        // Underlay Preview Background Layer
-        if (progress > 0f) {
+        if (showUnderlay) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(BackgroundBlack.copy(alpha = underlayAlpha))
+                    .graphicsLayer {
+                        alpha = 0.50f * progressAnim.value.coerceIn(0f, 1f)
+                    }
+                    .background(BackgroundBlack)
             )
         }
 
-        // Active Card Content Layer
-        val cardShape = RoundedCornerShape(cornerRadiusDp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    this.translationX = translationX
-                    this.scaleX = scale
-                    this.scaleY = scale
-                    this.alpha = alpha
-                    this.clip = cornerRadiusDp.value > 0f
-                    this.shape = cardShape
-                    this.shadowElevation = if (progress > 0.01f) 32.dp.toPx() else 0f
+                    val progress = progressAnim.value.coerceIn(0f, 1f)
+                    val scale = 1.0f - (progress * 0.10f)
+                    translationX = progress * screenWidthPx * 0.12f
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1.0f - (progress * 0.20f)
+                    clip = progress > 0.001f
+                    shape = cardShape
+                    shadowElevation = if (progress > 0.01f) 32.dp.toPx() else 0f
                 }
         ) {
             content(triggerBack)

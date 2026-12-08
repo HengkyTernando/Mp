@@ -1,5 +1,6 @@
 package com.mp.musicplayer.presentation
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -13,7 +14,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,8 +59,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.mp.musicplayer.R
+import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.presentation.album.AlbumDetailScreen
 import com.mp.musicplayer.presentation.artist.ArtistDetailScreen
+import com.mp.musicplayer.presentation.browse.BrowseScreen
 import com.mp.musicplayer.presentation.components.GlassSurface
 import com.mp.musicplayer.presentation.components.MiniPlayer
 import com.mp.musicplayer.presentation.favorites.FavoritesScreen
@@ -71,11 +75,10 @@ import com.mp.musicplayer.presentation.navigation.AppRoute
 import com.mp.musicplayer.presentation.navigation.BottomNavDestination
 import com.mp.musicplayer.presentation.nowplaying.NowPlayingScreen
 import com.mp.musicplayer.presentation.nowplaying.NowPlayingViewModel
+import com.mp.musicplayer.presentation.nowplaying.components.AddToPlaylistBottomSheet
+import com.mp.musicplayer.presentation.nowplaying.components.SongOptionsMenuSheet
 import com.mp.musicplayer.presentation.search.SearchScreen
-import com.mp.musicplayer.presentation.theme.ActiveCyan
 import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
@@ -95,34 +98,67 @@ fun MainScreen(
     val activeTrack = nowPlayingState.currentTrack
 
     var isNowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
+    var optionsTrack by remember { mutableStateOf<Track?>(null) }
+    var addToPlaylistTrack by remember { mutableStateOf<Track?>(null) }
+    val onTrackOptionClick: (Track) -> Unit = remember { { track -> optionsTrack = track } }
+
+    val showOverlay = isNowPlayingExpanded && activeTrack != null
     val coroutineScope = rememberCoroutineScope()
 
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
-    val screenHeightPx = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = remember(density, configuration.screenHeightDp) {
+        with(density) { configuration.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
+    }
 
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    // Drag offset is read strictly inside graphicsLayer lambdas to avoid per-frame recomposition.
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val overlayShape = remember { RoundedCornerShape(28.dp) }
 
-    val progressX = (dragOffsetX / screenWidthPx).coerceIn(0f, 1f)
-    val progressY = (dragOffsetY / screenHeightPx).coerceIn(0f, 1f)
-    val totalProgress = (progressX + progressY).coerceIn(0f, 1f)
-
-    val overlayScale = 1.0f - (totalProgress * 0.10f)
-    val overlayAlpha = 1.0f - (totalProgress * 0.50f)
-    val overlayCornerRadiusDp = 28.dp * totalProgress
-    val underlayScale = 0.95f + (totalProgress * 0.05f)
-
-    BackHandler(enabled = isNowPlayingExpanded) {
-        coroutineScope.launch {
-            animate(
-                initialValue = dragOffsetY,
-                targetValue = screenHeightPx,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-            ) { value, _ -> dragOffsetY = value }
+    LaunchedEffect(activeTrack) {
+        if (activeTrack == null) {
             isNowPlayingExpanded = false
-            dragOffsetX = 0f
             dragOffsetY = 0f
+        }
+    }
+
+    val collapseOverlay: () -> Unit = remember(coroutineScope, screenHeightPx) {
+        {
+            coroutineScope.launch {
+                animate(
+                    initialValue = dragOffsetY,
+                    targetValue = screenHeightPx,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) { value, _ -> dragOffsetY = value }
+                isNowPlayingExpanded = false
+            }
+        }
+    }
+
+    val expandOverlay: () -> Unit = remember {
+        {
+            dragOffsetY = 0f
+            isNowPlayingExpanded = true
+        }
+    }
+
+    val playFromTrackQueue: (Track, List<Track>) -> Unit = remember(nowPlayingViewModel) {
+        { track, queue ->
+            val startIndex = queue.indexOfFirst { it.id == track.id }
+                .takeIf { it >= 0 } ?: 0
+            nowPlayingViewModel.playTracks(
+                tracks = queue,
+                startIndex = startIndex
+            )
+            dragOffsetY = 0f
+            isNowPlayingExpanded = true
+        }
+    }
+
+    val navigateBack: () -> Unit = remember(navController) {
+        {
+            navController.popBackStack()
+            Unit
         }
     }
 
@@ -132,11 +168,36 @@ fun MainScreen(
         else -> BottomNavDestination.HOME
     }
 
+    val useHazeSource = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !showOverlay
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBlack)
     ) {
+        val navHostBaseModifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                if (showOverlay) {
+                    val totalProgress = (dragOffsetY / screenHeightPx).coerceIn(0f, 1f)
+                    val underlayScale = 0.95f + (totalProgress * 0.05f)
+                    scaleX = underlayScale
+                    scaleY = underlayScale
+                    // Skip drawing the occluded NavHost when Now Playing covers 100% of the screen.
+                    alpha = if (totalProgress <= 0.001f) 0f else 1f
+                } else {
+                    scaleX = 1f
+                    scaleY = 1f
+                    alpha = 1f
+                }
+            }
+
+        val navHostModifier = if (useHazeSource) {
+            navHostBaseModifier.hazeSource(state = hazeState)
+        } else {
+            navHostBaseModifier
+        }
+
         // Base navigation host with depth scaling during drag
         NavHost(
             navController = navController,
@@ -145,85 +206,53 @@ fun MainScreen(
             exitTransition = { ExitTransition.None },
             popEnterTransition = { EnterTransition.None },
             popExitTransition = { ExitTransition.None },
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (isNowPlayingExpanded) {
-                        scaleX = underlayScale
-                        scaleY = underlayScale
-                    } else {
-                        scaleX = 1f
-                        scaleY = 1f
-                    }
-                }
-                .hazeSource(state = hazeState)
+            modifier = navHostModifier
         ) {
             composable(AppRoute.HOME) {
                 HomeScreen(
-                    onTrackClick = { track, queue ->
-                        val startIndex = queue.indexOfFirst { it.id == track.id }
-                            .takeIf { it >= 0 } ?: 0
-                        nowPlayingViewModel.playTracks(
-                            tracks = queue,
-                            startIndex = startIndex
-                        )
-                        isNowPlayingExpanded = true
+                    onTrackClick = playFromTrackQueue,
+                    onAlbumClick = remember(navController) {
+                        { albumId -> navController.navigate(AppRoute.albumDetail(albumId)) }
                     },
-                    onAlbumClick = { albumId ->
-                        navController.navigate(AppRoute.albumDetail(albumId))
+                    onFavoritesClick = remember(navController) {
+                        { navController.navigate(AppRoute.FAVORITES) }
                     },
-                    onFavoritesClick = {
-                        navController.navigate(AppRoute.FAVORITES)
-                    }
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
             composable(AppRoute.MIX) {
                 MixScreen(
-                    onMixClick = { playlistId ->
-                        navController.navigate(AppRoute.playlistDetail(playlistId))
+                    onMixClick = remember(navController) {
+                        { playlistId -> navController.navigate(AppRoute.playlistDetail(playlistId)) }
                     }
                 )
             }
 
             composable(AppRoute.LIBRARY) {
                 LibraryScreen(
-                    onTrackClick = { track, queue ->
-                        val startIndex = queue.indexOfFirst { it.id == track.id }
-                            .takeIf { it >= 0 } ?: 0
-                        nowPlayingViewModel.playTracks(
-                            tracks = queue,
-                            startIndex = startIndex
-                        )
-                        isNowPlayingExpanded = true
+                    onTrackClick = playFromTrackQueue,
+                    onAlbumClick = remember(navController) {
+                        { albumId -> navController.navigate(AppRoute.albumDetail(albumId)) }
                     },
-                    onAlbumClick = { albumId ->
-                        navController.navigate(AppRoute.albumDetail(albumId))
+                    onArtistClick = remember(navController) {
+                        { artistName -> navController.navigate(AppRoute.artistDetail(artistName)) }
                     },
-                    onArtistClick = { artistName ->
-                        navController.navigate(AppRoute.artistDetail(artistName))
+                    onPlaylistClick = remember(navController) {
+                        { playlistId -> navController.navigate(AppRoute.playlistDetail(playlistId)) }
                     },
-                    onPlaylistClick = { playlistId ->
-                        navController.navigate(AppRoute.playlistDetail(playlistId))
+                    onFavoritesClick = remember(navController) {
+                        { navController.navigate(AppRoute.FAVORITES) }
                     },
-                    onFavoritesClick = {
-                        navController.navigate(AppRoute.FAVORITES)
-                    }
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
             composable(AppRoute.FAVORITES) {
                 FavoritesScreen(
-                    onTrackClick = { track, queue ->
-                        val startIndex = queue.indexOfFirst { it.id == track.id }
-                            .takeIf { it >= 0 } ?: 0
-                        nowPlayingViewModel.playTracks(
-                            tracks = queue,
-                            startIndex = startIndex
-                        )
-                        isNowPlayingExpanded = true
-                    },
-                    onBackClick = { navController.popBackStack() }
+                    onTrackClick = playFromTrackQueue,
+                    onBackClick = navigateBack,
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
@@ -236,28 +265,24 @@ fun MainScreen(
                 val playlistId = backStackEntry.arguments?.getLong(AppRoute.ARG_PLAYLIST_ID) ?: 0L
                 MixDetailScreen(
                     playlistId = playlistId,
-                    onBackClick = { navController.popBackStack() },
-                    onPlayMix = { tracks, startIndex ->
-                        nowPlayingViewModel.playTracks(
-                            tracks = tracks,
-                            startIndex = startIndex
-                        )
-                        isNowPlayingExpanded = true
-                    }
+                    onBackClick = navigateBack,
+                    onPlayMix = remember(nowPlayingViewModel) {
+                        { tracks, startIndex ->
+                            nowPlayingViewModel.playTracks(
+                                tracks = tracks,
+                                startIndex = startIndex
+                            )
+                            isNowPlayingExpanded = true
+                        }
+                    },
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
             composable(AppRoute.SEARCH) {
                 SearchScreen(
-                    onTrackClick = { track, results ->
-                        val startIndex = results.indexOfFirst { it.id == track.id }
-                            .takeIf { it >= 0 } ?: 0
-                        nowPlayingViewModel.playTracks(
-                            tracks = results,
-                            startIndex = startIndex
-                        )
-                        isNowPlayingExpanded = true
-                    }
+                    onTrackClick = playFromTrackQueue,
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
@@ -271,15 +296,18 @@ fun MainScreen(
                 AlbumDetailScreen(
                     albumId = albumId,
                     currentTrackId = nowPlayingState.currentTrack?.id,
-                    onBackClick = { navController.popBackStack() },
-                    onPlayAlbum = { tracks, startIndex, shuffle ->
-                        nowPlayingViewModel.playTracks(
-                            tracks = tracks,
-                            startIndex = startIndex,
-                            shuffle = shuffle
-                        )
-                        isNowPlayingExpanded = true
-                    }
+                    onBackClick = navigateBack,
+                    onPlayAlbum = remember(nowPlayingViewModel) {
+                        { tracks, startIndex, shuffle ->
+                            nowPlayingViewModel.playTracks(
+                                tracks = tracks,
+                                startIndex = startIndex,
+                                shuffle = shuffle
+                            )
+                            isNowPlayingExpanded = true
+                        }
+                    },
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
 
@@ -294,15 +322,18 @@ fun MainScreen(
                 ArtistDetailScreen(
                     artistName = artistName,
                     currentTrackId = nowPlayingState.currentTrack?.id,
-                    onBackClick = { navController.popBackStack() },
-                    onPlayArtist = { tracks, startIndex, shuffle ->
-                        nowPlayingViewModel.playTracks(
-                            tracks = tracks,
-                            startIndex = startIndex,
-                            shuffle = shuffle
-                        )
-                        isNowPlayingExpanded = true
-                    }
+                    onBackClick = navigateBack,
+                    onPlayArtist = remember(nowPlayingViewModel) {
+                        { tracks, startIndex, shuffle ->
+                            nowPlayingViewModel.playTracks(
+                                tracks = tracks,
+                                startIndex = startIndex,
+                                shuffle = shuffle
+                            )
+                            isNowPlayingExpanded = true
+                        }
+                    },
+                    onTrackOptionClick = onTrackOptionClick
                 )
             }
         }
@@ -317,7 +348,7 @@ fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AnimatedVisibility(
-                visible = activeTrack != null && !isNowPlayingExpanded,
+                visible = activeTrack != null && !showOverlay,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 }
             ) {
@@ -325,9 +356,10 @@ fun MainScreen(
                     MiniPlayer(
                         track = activeTrack,
                         isPlaying = nowPlayingState.isPlaying,
-                        progress = nowPlayingState.progress,
+                        progressFlow = nowPlayingViewModel.playbackProgress,
                         hazeState = hazeState,
-                        onClick = { isNowPlayingExpanded = true },
+                        blurEnabled = !showOverlay,
+                        onClick = expandOverlay,
                         onTogglePlayPause = nowPlayingViewModel::togglePlayPause,
                         onNext = nowPlayingViewModel::skipToNext
                     )
@@ -335,13 +367,12 @@ fun MainScreen(
             }
 
             AnimatedVisibility(
-                visible = currentRoute != AppRoute.SEARCH && !isNowPlayingExpanded,
+                visible = currentRoute != AppRoute.SEARCH && !showOverlay,
                 enter = fadeIn() + slideInVertically { it },
                 exit = fadeOut() + slideOutVertically { it }
             ) {
-                GlassBottomNavigationBar(
-                    selectedDestination = activeDestination,
-                    onDestinationSelected = { destination ->
+                val onDestinationSelected = remember(navController) {
+                    { destination: BottomNavDestination ->
                         navController.navigate(destination.route) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
@@ -349,8 +380,10 @@ fun MainScreen(
                             launchSingleTop = true
                             restoreState = true
                         }
-                    },
-                    onSearchClick = {
+                    }
+                }
+                val onSearchClick = remember(navController) {
+                    {
                         navController.navigate(AppRoute.SEARCH) {
                             popUpTo(navController.graph.findStartDestination().id) {
                                 saveState = true
@@ -358,91 +391,55 @@ fun MainScreen(
                             launchSingleTop = true
                             restoreState = true
                         }
-                    },
-                    hazeState = hazeState
+                    }
+                }
+                GlassBottomNavigationBar(
+                    selectedDestination = activeDestination,
+                    onDestinationSelected = onDestinationSelected,
+                    onSearchClick = onSearchClick,
+                    hazeState = hazeState,
+                    blurEnabled = !showOverlay,
+                    cacheKey = activeDestination
                 )
             }
         }
 
-        // Full-screen Now Playing Overlay with Dual-Direction (Horizontal & Vertical) Drag-to-Dismiss
-        if (activeTrack != null && isNowPlayingExpanded) {
-            val cardShape = RoundedCornerShape(overlayCornerRadiusDp)
+        // Full-screen Now Playing Overlay with Vertical-Only Drag-to-Dismiss (Top to Bottom)
+        if (showOverlay) {
+            BackHandler(enabled = showOverlay) {
+                collapseOverlay()
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationX = dragOffsetX
+                        val totalProgress = (dragOffsetY / screenHeightPx).coerceIn(0f, 1f)
+
+                        translationX = 0f
                         translationY = dragOffsetY
+                        val overlayScale = 1.0f - (totalProgress * 0.10f)
                         scaleX = overlayScale
                         scaleY = overlayScale
-                        alpha = overlayAlpha
-                        clip = overlayCornerRadiusDp.value > 0f
-                        shape = cardShape
+                        alpha = 1.0f - (totalProgress * 0.50f)
+                        clip = totalProgress > 0.001f
+                        shape = overlayShape
                         shadowElevation = if (totalProgress > 0.01f) 32.dp.toPx() else 0f
                     }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
+                    .pointerInput(screenHeightPx) {
+                        detectVerticalDragGestures(
                             onDragEnd = {
                                 coroutineScope.launch {
-                                    val thresholdX = screenWidthPx * 0.30f
-                                    val thresholdY = screenHeightPx * 0.30f
+                                    val thresholdY = screenHeightPx * 0.25f
 
-                                    if (dragOffsetX > thresholdX) {
-                                        animate(
-                                            initialValue = dragOffsetX,
-                                            targetValue = screenWidthPx,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                                        ) { value, _ -> dragOffsetX = value }
-                                        isNowPlayingExpanded = false
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
-                                    } else if (dragOffsetY > thresholdY) {
+                                    if (dragOffsetY > thresholdY) {
                                         animate(
                                             initialValue = dragOffsetY,
                                             targetValue = screenHeightPx,
                                             animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                                         ) { value, _ -> dragOffsetY = value }
                                         isNowPlayingExpanded = false
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
                                     } else {
-                                        launch {
-                                            animate(
-                                                initialValue = dragOffsetX,
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                    dampingRatio = Spring.DampingRatioLowBouncy
-                                                )
-                                            ) { value, _ -> dragOffsetX = value }
-                                        }
-                                        launch {
-                                            animate(
-                                                initialValue = dragOffsetY,
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    stiffness = Spring.StiffnessMediumLow,
-                                                    dampingRatio = Spring.DampingRatioLowBouncy
-                                                )
-                                            ) { value, _ -> dragOffsetY = value }
-                                        }
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                coroutineScope.launch {
-                                    launch {
-                                        animate(
-                                            initialValue = dragOffsetX,
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                stiffness = Spring.StiffnessMediumLow,
-                                                dampingRatio = Spring.DampingRatioLowBouncy
-                                            )
-                                        ) { value, _ -> dragOffsetX = value }
-                                    }
-                                    launch {
                                         animate(
                                             initialValue = dragOffsetY,
                                             targetValue = 0f,
@@ -454,30 +451,30 @@ fun MainScreen(
                                     }
                                 }
                             },
-                            onDrag = { change, dragAmount ->
+                            onDragCancel = {
+                                coroutineScope.launch {
+                                    animate(
+                                        initialValue = dragOffsetY,
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            stiffness = Spring.StiffnessMediumLow,
+                                            dampingRatio = Spring.DampingRatioLowBouncy
+                                        )
+                                    ) { value, _ -> dragOffsetY = value }
+                                }
+                            },
+                            onVerticalDrag = { change, dragAmount ->
                                 change.consume()
-                                val newX = (dragOffsetX + dragAmount.x).coerceAtLeast(0f)
-                                val newY = (dragOffsetY + dragAmount.y).coerceAtLeast(0f)
-                                dragOffsetX = newX
-                                dragOffsetY = newY
+                                dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                             }
                         )
                     }
             ) {
                 NowPlayingScreen(
                     uiState = nowPlayingState,
-                    onCollapse = {
-                        coroutineScope.launch {
-                            animate(
-                                initialValue = dragOffsetY,
-                                targetValue = screenHeightPx,
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                            ) { value, _ -> dragOffsetY = value }
-                            isNowPlayingExpanded = false
-                            dragOffsetX = 0f
-                            dragOffsetY = 0f
-                        }
-                    },
+                    progressFlow = nowPlayingViewModel.playbackProgress,
+                    activeLyricIndexFlow = nowPlayingViewModel.activeLyricIndex,
+                    onCollapse = collapseOverlay,
                     onTogglePlayPause = nowPlayingViewModel::togglePlayPause,
                     onPrevious = nowPlayingViewModel::skipToPrevious,
                     onNext = nowPlayingViewModel::skipToNext,
@@ -488,6 +485,41 @@ fun MainScreen(
                 )
             }
         }
+
+        if (optionsTrack != null) {
+            val track = optionsTrack!!
+            val isFavorite = nowPlayingState.isFavorite && nowPlayingState.currentTrack?.id == track.id
+            SongOptionsMenuSheet(
+                track = track,
+                isFavorite = isFavorite,
+                onToggleFavorite = {
+                    nowPlayingViewModel.toggleFavoriteForTrack(track.id)
+                    optionsTrack = null
+                },
+                onOpenAddToPlaylist = {
+                    addToPlaylistTrack = track
+                    optionsTrack = null
+                },
+                onPlayTrack = {
+                    nowPlayingViewModel.playTracks(listOf(track), 0)
+                    optionsTrack = null
+                },
+                onDismiss = { optionsTrack = null }
+            )
+        }
+
+        if (addToPlaylistTrack != null) {
+            val track = addToPlaylistTrack!!
+            val userPlaylists by nowPlayingViewModel.userPlaylists.collectAsStateWithLifecycle()
+            AddToPlaylistBottomSheet(
+                playlists = userPlaylists,
+                onSelectPlaylist = { playlistId ->
+                    nowPlayingViewModel.addTrackToPlaylist(playlistId, track.id)
+                    addToPlaylistTrack = null
+                },
+                onDismiss = { addToPlaylistTrack = null }
+            )
+        }
     }
 }
 
@@ -497,6 +529,8 @@ private fun GlassBottomNavigationBar(
     onDestinationSelected: (BottomNavDestination) -> Unit,
     onSearchClick: () -> Unit,
     hazeState: HazeState,
+    blurEnabled: Boolean,
+    cacheKey: Any?,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -504,10 +538,13 @@ private fun GlassBottomNavigationBar(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Item 1 (Kiri): Kapsul Navigasi Utama (Home, Mix, Library)
+        // Item 1 (Kiri): Kapsul Navigasi Utama (Home, Mix, Library) M3 Navigation Bar Pill
         GlassSurface(
             hazeState = hazeState,
-            shape = RoundedCornerShape(50),
+            shape = CircleShape,
+            backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+            blurEnabled = blurEnabled,
+            cacheKey = cacheKey,
             modifier = Modifier
                 .weight(1f)
                 .height(64.dp)
@@ -521,10 +558,17 @@ private fun GlassBottomNavigationBar(
             ) {
                 BottomNavDestination.entries.forEach { destination ->
                     val selected = destination == selectedDestination
-                    val itemColor = if (selected) ActiveCyan else TextSecondary
+                    val itemColor = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
 
                     val selectedBgModifier = if (selected) {
-                        Modifier.background(Color.White.copy(alpha = 0.12f), shape = CircleShape)
+                        Modifier.background(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = CircleShape
+                        )
                     } else {
                         Modifier
                     }
@@ -543,7 +587,7 @@ private fun GlassBottomNavigationBar(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = destination.icon,
+                                painter = painterResource(destination.iconRes),
                                 contentDescription = destination.label,
                                 tint = itemColor,
                                 modifier = Modifier.size(22.dp)
@@ -562,10 +606,13 @@ private fun GlassBottomNavigationBar(
             }
         }
 
-        // Item 2 (Kanan): Tombol Search Bulat Kaca (Glassmorphism Circle)
+        // Item 2 (Kanan): Tombol Search FloatingActionButton Bulat (M3 Style)
         GlassSurface(
             hazeState = hazeState,
             shape = CircleShape,
+            backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
+            blurEnabled = blurEnabled,
+            cacheKey = cacheKey,
             modifier = Modifier.size(64.dp)
         ) {
             Box(
@@ -576,9 +623,9 @@ private fun GlassBottomNavigationBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Search,
+                    painter = painterResource(R.drawable.ic_search),
                     contentDescription = "Search",
-                    tint = TextPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(26.dp)
                 )
             }

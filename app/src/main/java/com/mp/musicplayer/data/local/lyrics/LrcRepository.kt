@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.core.net.toUri
 import com.mp.musicplayer.data.local.database.LyricDao
 import com.mp.musicplayer.data.local.database.LyricEntity
@@ -17,30 +18,41 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Scoped-Storage safe repository for loading, extracting (ID3 USLT), importing (SAF),
- * and caching lyrics in Room without direct java.io.File filesystem access.
+ * and caching lyrics in Room and an in-memory [LruCache] without direct java.io.File filesystem access.
  */
 class LrcRepository(
     private val contentResolver: ContentResolver,
     private val lyricDao: LyricDao,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
+
+    private val lyricsCache = object : LruCache<Long, List<LyricLine>>(100) {}
 
     suspend fun getLyricsForTrack(track: Track?): List<LyricLine> = withContext(ioDispatcher) {
         if (track == null) return@withContext emptyList()
 
+        synchronized(lyricsCache) {
+            lyricsCache.get(track.id)
+        }?.let { return@withContext it }
+
         // 1. Check Room cache first (stores SAF-imported, MediaStore .lrc, or extracted ID3 lyrics)
         val cached = lyricDao.getLyrics(track.id)
         if (cached != null && cached.lrcContent.isNotBlank()) {
-            val parsedCached = LrcParser.parseFlexible(cached.lrcContent)
-            if (parsedCached.isNotEmpty()) return@withContext parsedCached
+            val parsedCached = LrcParser.parseFlexibleAsync(cached.lrcContent, defaultDispatcher)
+            if (parsedCached.isNotEmpty()) {
+                synchronized(lyricsCache) { lyricsCache.put(track.id, parsedCached) }
+                return@withContext parsedCached
+            }
         }
 
         // 2. Query MediaStore.Files via ContentResolver for matching .lrc files
         val mediaStoreLrc = queryMediaStoreLrcContent(track)
         if (!mediaStoreLrc.isNullOrBlank()) {
-            val parsed = LrcParser.parseFlexible(mediaStoreLrc)
+            val parsed = LrcParser.parseFlexibleAsync(mediaStoreLrc, defaultDispatcher)
             if (parsed.isNotEmpty()) {
                 lyricDao.upsertLyrics(LyricEntity(trackId = track.id, lrcContent = mediaStoreLrc))
+                synchronized(lyricsCache) { lyricsCache.put(track.id, parsed) }
                 return@withContext parsed
             }
         }
@@ -48,13 +60,15 @@ class LrcRepository(
         // 3. Extract embedded ID3v2 USLT lyrics directly from ContentResolver InputStream
         val embeddedLyrics = extractEmbeddedId3Lyrics(track.uri.toUri())
         if (!embeddedLyrics.isNullOrBlank()) {
-            val parsed = LrcParser.parseFlexible(embeddedLyrics)
+            val parsed = LrcParser.parseFlexibleAsync(embeddedLyrics, defaultDispatcher)
             if (parsed.isNotEmpty()) {
                 lyricDao.upsertLyrics(LyricEntity(trackId = track.id, lrcContent = embeddedLyrics))
+                synchronized(lyricsCache) { lyricsCache.put(track.id, parsed) }
                 return@withContext parsed
             }
         }
 
+        synchronized(lyricsCache) { lyricsCache.put(track.id, emptyList()) }
         emptyList()
     }
 
@@ -71,7 +85,9 @@ class LrcRepository(
             )
         )
 
-        LrcParser.parseFlexible(lrcContent)
+        val parsed = LrcParser.parseFlexibleAsync(lrcContent, defaultDispatcher)
+        synchronized(lyricsCache) { lyricsCache.put(trackId, parsed) }
+        parsed
     }
 
     suspend fun importLyricsFromSafUri(
@@ -82,7 +98,7 @@ class LrcRepository(
             contentResolver.openInputStream(safUri)?.bufferedReader()?.use { it.readText() }
         }.getOrNull().orEmpty()
 
-        val parsed = LrcParser.parseFlexible(rawText)
+        val parsed = LrcParser.parseFlexibleAsync(rawText, defaultDispatcher)
         if (parsed.isNotEmpty()) {
             lyricDao.upsertLyrics(
                 LyricEntity(
@@ -90,6 +106,7 @@ class LrcRepository(
                     lrcContent = rawText
                 )
             )
+            synchronized(lyricsCache) { lyricsCache.put(trackId, parsed) }
         }
         parsed
     }

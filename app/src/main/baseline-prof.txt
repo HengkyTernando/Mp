@@ -1,0 +1,98 @@
+# Baseline Profile for Offline Music Player (com.mp.musicplayer)
+# Covers cold startup, DI initialization, MediaStore scanning, Compose UI navigation,
+# lazy list scrolling, artwork fetching, and media playback hot paths.
+
+# Application & Startup
+Lcom/mp/musicplayer/MusicPlayerApp;
+HSPLcom/mp/musicplayer/MusicPlayerApp;->**(**)**
+Lcom/mp/musicplayer/MainActivity;
+HSPLcom/mp/musicplayer/MainActivity;->**(**)**
+Lcom/mp/musicplayer/startup/MediaWarmupInitializer;
+HSPLcom/mp/musicplayer/startup/MediaWarmupInitializer;->**(**)**
+
+# Dependency Injection
+Lcom/mp/musicplayer/di/AppModulesKt;
+Lcom/mp/musicplayer/di/DatabaseModuleKt;
+Lcom/mp/musicplayer/di/MediaModuleKt;
+Lcom/mp/musicplayer/di/RepositoryModuleKt;
+Lcom/mp/musicplayer/di/ViewModelModuleKt;
+
+# Theme & Navigation Root
+Lcom/mp/musicplayer/presentation/MainScreenKt;
+HSPLcom/mp/musicplayer/presentation/MainScreenKt;->**(**)**
+Lcom/mp/musicplayer/presentation/navigation/AppRoute;
+Lcom/mp/musicplayer/presentation/navigation/BottomNavDestination;
+Lcom/mp/musicplayer/presentation/theme/ThemeKt;
+Lcom/mp/musicplayer/presentation/theme/ColorKt;
+Lcom/mp/musicplayer/presentation/theme/TypeKt;
+
+# Core Screens & ViewModels
+Lcom/mp/musicplayer/presentation/home/HomeScreenKt;
+HSPLcom/mp/musicplayer/presentation/home/HomeScreenKt;->**(**)**
+Lcom/mp/musicplayer/presentation/home/HomeViewModel;
+HSPLcom/mp/musicplayer/presentation/home/HomeViewModel;->**(**)**
+Lcom/mp/musicplayer/presentation/library/LibraryScreenKt;
+HSPLcom/mp/musicplayer/presentation/library/LibraryScreenKt;->**(**)**
+Lcom/mp/musicplayer/presentation/library/LibraryViewModel;
+HSPLcom/mp/musicplayer/presentation/library/LibraryViewModel;->**(**)**
+Lcom/mp/musicplayer/presentation/library/LibraryUiState;
+Lcom/mp/musicplayer/presentation/library/LibraryFilter;
+Lcom/mp/musicplayer/presentation/browse/BrowseScreenKt;
+Lcom/mp/musicplayer/presentation/browse/BrowseViewModel;
+Lcom/mp/musicplayer/presentation/mix/MixScreenKt;
+Lcom/mp/musicplayer/presentation/mix/MixViewModel;
+Lcom/mp/musicplayer/presentation/mix/MixDetailScreenKt;
+Lcom/mp/musicplayer/presentation/mix/MixDetailViewModel;
+Lcom/mp/musicplayer/presentation/favorites/FavoritesScreenKt;
+Lcom/mp/musicplayer/presentation/favorites/FavoritesViewModel;
+Lcom/mp/musicplayer/presentation/search/SearchScreenKt;
+Lcom/mp/musicplayer/presentation/search/SearchViewModel;
+Lcom/mp/musicplayer/presentation/album/AlbumDetailScreenKt;
+Lcom/mp/musicplayer/presentation/album/AlbumDetailViewModel;
+Lcom/mp/musicplayer/presentation/artist/ArtistDetailScreenKt;
+Lcom/mp/musicplayer/presentation/artist/ArtistDetailViewModel;
+
+# Now Playing & Shared Components
+Lcom/mp/musicplayer/presentation/nowplaying/NowPlayingScreenKt;
+HSPLcom/mp/musicplayer/presentation/nowplaying/NowPlayingScreenKt;->**(**)**
+Lcom/mp/musicplayer/presentation/nowplaying/NowPlayingViewModel;
+HSPLcom/mp/musicplayer/presentation/nowplaying/NowPlayingViewModel;->**(**)**
+Lcom/mp/musicplayer/presentation/nowplaying/NowPlayingUiState;
+Lcom/mp/musicplayer/presentation/nowplaying/DynamicPaletteKt;
+Lcom/mp/musicplayer/presentation/nowplaying/components/NowPlayingHeaderKt;
+Lcom/mp/musicplayer/presentation/nowplaying/components/PlaybackControlsKt;
+Lcom/mp/musicplayer/presentation/nowplaying/components/LyricsBottomSheetKt;
+Lcom/mp/musicplayer/presentation/components/MiniPlayerKt;
+HSPLcom/mp/musicplayer/presentation/components/MiniPlayerKt;->**(**)**
+Lcom/mp/musicplayer/presentation/components/GlassComponentsKt;
+HSPLcom/mp/musicplayer/presentation/components/GlassComponentsKt;->**(**)**
+Lcom/mp/musicplayer/presentation/components/ArtworkImageKt;
+HSPLcom/mp/musicplayer/presentation/components/ArtworkImageKt;->**(**)**
+Lcom/mp/musicplayer/presentation/components/AlbumArtFetcher;
+HSPLcom/mp/musicplayer/presentation/components/AlbumArtFetcher;->**(**)**
+Lcom/mp/musicplayer/presentation/components/AlbumArtFetcher$Factory;
+Lcom/mp/musicplayer/presentation/components/SwipeBackContainerKt;
+
+# Media3 Playback & Repositories
+Lcom/mp/musicplayer/media/controller/PlayerController;
+HSPLcom/mp/musicplayer/media/controller/PlayerController;->**(**)**
+Lcom/mp/musicplayer/media/service/PlaybackService;
+HSPLcom/mp/musicplayer/media/service/PlaybackService;->**(**)**
+Lcom/mp/musicplayer/data/local/mediastore/MediaStoreAudioRepository;
+HSPLcom/mp/musicplayer/data/local/mediastore/MediaStoreAudioRepository;->**(**)**
+Lcom/mp/musicplayer/data/local/mediastore/AudioSpecsExtractor;
+Lcom/mp/musicplayer/data/local/lyrics/LrcRepository;
+Lcom/mp/musicplayer/data/local/lyrics/LrcParser;
+Lcom/mp/musicplayer/data/repository/RoomPlaylistRepository;
+Lcom/mp/musicplayer/data/repository/RecentlyPlayedRepository;
+Lcom/mp/musicplayer/data/repository/LocalAudioMetadataRepository;
+Lcom/mp/musicplayer/data/local/database/AppDatabase;
+
+# Domain Models
+Lcom/mp/musicplayer/domain/model/Track;
+Lcom/mp/musicplayer/domain/model/Album;
+Lcom/mp/musicplayer/domain/model/Playlist;
+Lcom/mp/musicplayer/domain/model/PlaybackState;
+Lcom/mp/musicplayer/domain/model/PlaybackProgress;
+Lcom/mp/musicplayer/domain/model/LyricLine;
+Lcom/mp/musicplayer/domain/model/RepeatMode;

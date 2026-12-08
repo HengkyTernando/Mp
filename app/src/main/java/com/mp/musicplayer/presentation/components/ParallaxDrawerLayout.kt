@@ -1,11 +1,14 @@
 package com.mp.musicplayer.presentation.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,21 +35,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mp.musicplayer.R
 import com.mp.musicplayer.presentation.theme.ActiveCyan
 import com.mp.musicplayer.presentation.theme.BackgroundBlack
 import com.mp.musicplayer.presentation.theme.DividerSubtle
@@ -65,50 +68,60 @@ import kotlinx.coroutines.launch
 /**
  * Reusable Parallax Navigation Drawer Layout in Jetpack Compose.
  *
- * Stacks a dark-themed Drawer Menu on the bottom and Main Content on top.
- * Supports interactive horizontal swiping, scaling (to ~85%), rounded corners,
- * and a scrim overlay following finger drag coordinates.
+ * All per-frame translation/scale/corner/scrim transforms are deferred into
+ * [graphicsLayer] so horizontal drags and spring animations incur zero recomposition.
  */
 @Composable
 fun ParallaxDrawerLayout(
     modifier: Modifier = Modifier,
+    onOpen: () -> Unit = {},
+    onClose: () -> Unit = {},
     drawerContent: @Composable () -> Unit = { DrawerMenu() },
-    content: @Composable (onOpenDrawer: () -> Unit) -> Unit = { onOpen -> MainContent(onOpenDrawer = onOpen) }
+    content: @Composable (onOpenDrawer: () -> Unit) -> Unit = { onOpenDrawer -> MainContent(onOpenDrawer = onOpenDrawer) }
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnClose by rememberUpdatedState(onClose)
+
     val density = LocalDensity.current
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
-
-    // Max drawer expansion offset (~75% of screen width)
-    val maxOffset = screenWidthPx * 0.75f
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val maxOffset = remember(density, screenWidthDp) {
+        with(density) { screenWidthDp.dp.toPx() * 0.75f }.coerceAtLeast(1f)
+    }
     val offsetX = remember { Animatable(0f) }
+    val velocityTracker = remember { VelocityTracker() }
+    val drawerCardShape = remember { RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp) }
+    val isScrimVisible by remember { derivedStateOf { offsetX.value > 0.5f } }
 
-    val progress = (offsetX.value / maxOffset).coerceIn(0f, 1f)
-    val mainContentScale = 1.0f - (progress * 0.15f)
-    val mainContentCornerRadiusDp = 28.dp * progress
-    val scrimAlpha = 0.45f * progress
-
-    fun openDrawer() {
-        coroutineScope.launch {
-            offsetX.animateTo(
-                targetValue = maxOffset,
-                animationSpec = spring(
-                    stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = Spring.DampingRatioLowBouncy
+    val openDrawer = remember(coroutineScope, offsetX, maxOffset) {
+        {
+            coroutineScope.launch {
+                offsetX.animateTo(
+                    targetValue = maxOffset,
+                    animationSpec = spring(
+                        stiffness = Spring.StiffnessMediumLow,
+                        dampingRatio = Spring.DampingRatioLowBouncy
+                    )
                 )
-            )
+                currentOnOpen()
+            }
+            Unit
         }
     }
 
-    fun closeDrawer() {
-        coroutineScope.launch {
-            offsetX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = Spring.DampingRatioLowBouncy
+    val closeDrawer = remember(coroutineScope, offsetX) {
+        {
+            coroutineScope.launch {
+                offsetX.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        stiffness = Spring.StiffnessMediumLow,
+                        dampingRatio = Spring.DampingRatioLowBouncy
+                    )
                 )
-            )
+                currentOnClose()
+            }
+            Unit
         }
     }
 
@@ -126,53 +139,60 @@ fun ParallaxDrawerLayout(
             drawerContent()
         }
 
-        // 2. Top Layer: Main Content Container
-        val cardShape = RoundedCornerShape(topStart = mainContentCornerRadiusDp, bottomStart = mainContentCornerRadiusDp)
-
+        // 2. Top Layer: Main Content Container (draw-phase transforms only)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = offsetX.value
-                    scaleX = mainContentScale
-                    scaleY = mainContentScale
-                    clip = mainContentCornerRadiusDp.value > 0f
-                    shape = cardShape
+                    val currentOffset = offsetX.value
+                    val progress = (currentOffset / maxOffset).coerceIn(0f, 1f)
+                    val scale = 1.0f - (progress * 0.15f)
+                    translationX = currentOffset
+                    scaleX = scale
+                    scaleY = scale
+                    clip = progress > 0.001f
+                    shape = drawerCardShape
                     shadowElevation = if (progress > 0.01f) 32.dp.toPx() else 0f
                 }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            if (offsetX.value > maxOffset * 0.40f) {
-                                openDrawer()
-                            } else {
-                                closeDrawer()
-                            }
-                        },
-                        onDragCancel = {
-                            closeDrawer()
-                        },
-                        onHorizontalDrag = { _, dragAmount ->
+                .pointerInput(maxOffset) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        velocityTracker.resetTracking()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                        val completed = horizontalDrag(down.id) { change ->
+                            val dragDelta = change.positionChange().x
+                            change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val target = (offsetX.value + dragDelta).coerceIn(0f, maxOffset)
                             coroutineScope.launch {
-                                val newOffset = (offsetX.value + dragAmount).coerceIn(0f, maxOffset)
-                                offsetX.snapTo(newOffset)
+                                offsetX.snapTo(target)
                             }
                         }
-                    )
+
+                        val velocityX = velocityTracker.calculateVelocity().x
+                        if (!completed) {
+                            closeDrawer()
+                        } else if (velocityX > 450f || (velocityX >= -450f && offsetX.value > maxOffset * 0.40f)) {
+                            openDrawer()
+                        } else {
+                            closeDrawer()
+                        }
+                    }
                 }
         ) {
-            // Main Content Screen
-            content(::openDrawer)
+            content(openDrawer)
 
-            // Dark Scrim Overlay when drawer is open
-            if (progress > 0f) {
+            if (isScrimVisible) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = scrimAlpha))
-                        .clickable(enabled = progress > 0.1f) {
-                            closeDrawer()
+                        .graphicsLayer {
+                            val progress = (offsetX.value / maxOffset).coerceIn(0f, 1f)
+                            alpha = 0.45f * progress
                         }
+                        .background(Color.Black)
+                        .clickable { closeDrawer() }
                 )
             }
         }
@@ -180,7 +200,7 @@ fun ParallaxDrawerLayout(
 }
 
 /**
- * Drawer Menu Composable displaying user profile and dummy dark-themed menu items (chat/navigation history).
+ * Drawer Menu Composable displaying user profile and dark-themed menu items.
  */
 @Composable
 fun DrawerMenu(
@@ -189,10 +209,10 @@ fun DrawerMenu(
 ) {
     val menuItems = remember {
         listOf(
-            DrawerMenuItem("Library & Songs", Icons.Rounded.MusicNote),
-            DrawerMenuItem("Chat & Discussions", Icons.Rounded.ChatBubbleOutline),
-            DrawerMenuItem("User Profile", Icons.Rounded.Person),
-            DrawerMenuItem("Settings & Preferences", Icons.Rounded.Settings)
+            DrawerMenuItem("Library & Songs", R.drawable.ic_music_note),
+            DrawerMenuItem("Chat & Discussions", R.drawable.ic_chat_bubble_outline),
+            DrawerMenuItem("User Profile", R.drawable.ic_person),
+            DrawerMenuItem("Settings & Preferences", R.drawable.ic_settings)
         )
     }
 
@@ -203,7 +223,6 @@ fun DrawerMenu(
             .statusBarsPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        // User Profile Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(bottom = 24.dp)
@@ -216,7 +235,7 @@ fun DrawerMenu(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Person,
+                    painter = painterResource(R.drawable.ic_person),
                     contentDescription = null,
                     tint = ActiveCyan,
                     modifier = Modifier.size(28.dp)
@@ -256,36 +275,51 @@ fun DrawerMenu(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            items(menuItems, key = { it.title }) { item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onMenuItemClick(item.title) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.title,
-                        tint = ActiveCyan,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
-                    )
-                }
+            items(
+                items = menuItems,
+                key = { it.title },
+                contentType = { "drawer_menu_item" }
+            ) { item ->
+                DrawerMenuRow(
+                    item = item,
+                    onClick = { onMenuItemClick(item.title) }
+                )
             }
         }
     }
 }
 
+@Composable
+private fun DrawerMenuRow(
+    item: DrawerMenuItem,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(item.iconRes),
+            contentDescription = item.title,
+            tint = ActiveCyan,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(
+            text = item.title,
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary
+        )
+    }
+}
+
 private data class DrawerMenuItem(
     val title: String,
-    val icon: ImageVector
+    @DrawableRes val iconRes: Int
 )
 
 /**
@@ -314,7 +348,7 @@ fun MainContent(
             navigationIcon = {
                 IconButton(onClick = onOpenDrawer) {
                     Icon(
-                        imageVector = Icons.Rounded.Menu,
+                        painter = painterResource(R.drawable.ic_menu),
                         contentDescription = "Open Navigation Drawer",
                         tint = ActiveCyan,
                         modifier = Modifier.size(28.dp)
@@ -334,7 +368,7 @@ fun MainContent(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
-                    imageVector = Icons.Rounded.MusicNote,
+                    painter = painterResource(R.drawable.ic_music_note),
                     contentDescription = null,
                     tint = ActiveCyan,
                     modifier = Modifier.size(64.dp)

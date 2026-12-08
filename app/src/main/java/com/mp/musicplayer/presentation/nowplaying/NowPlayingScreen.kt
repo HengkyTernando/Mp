@@ -14,7 +14,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -30,23 +29,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.domain.model.LyricLine
+import com.mp.musicplayer.domain.model.PlaybackProgress
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.nowplaying.components.AddToPlaylistBottomSheet
 import com.mp.musicplayer.presentation.nowplaying.components.AudioOutputSelectionDialog
 import com.mp.musicplayer.presentation.nowplaying.components.BottomGlassPanel
@@ -60,13 +64,17 @@ import com.mp.musicplayer.presentation.nowplaying.components.TrackInfoRow
 import com.mp.musicplayer.presentation.nowplaying.components.VolumeControlRow
 import com.mp.musicplayer.presentation.nowplaying.components.resolveOutputDevices
 import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
 fun NowPlayingScreen(
     uiState: NowPlayingUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
+    activeLyricIndexFlow: StateFlow<Int>,
     onCollapse: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -80,19 +88,24 @@ fun NowPlayingScreen(
 ) {
     val track = uiState.currentTrack
     val context = LocalContext.current
-    val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
-    val dominantColor by rememberDominantColor(albumArtUri = track?.albumArtUri)
-    val hazeState = remember { HazeState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val useBlurredArtBackground =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && track?.albumArtUri != null
+    // Skip Palette extraction when single-pass hardware artwork blur is active.
+    val dominantColor by rememberDominantColor(
+        albumArtUri = if (useBlurredArtBackground) null else track?.albumArtUri
+    )
 
     val audioManager = remember(context) {
-        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
 
     var showLyricsSheet by remember { mutableStateOf(false) }
     var showAddToPlaylistSheet by remember { mutableStateOf(false) }
     var showOptionsMenuSheet by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
-    var outputDevices by remember { mutableStateOf(resolveOutputDevices(audioManager)) }
+    var outputDevices by remember { mutableStateOf(listOf("Phone Speaker")) }
     val activeDeviceName = outputDevices.firstOrNull() ?: "Phone Speaker"
 
     val lyricsPickerLauncher = rememberLauncherForActivityResult(
@@ -103,14 +116,24 @@ fun NowPlayingScreen(
         }
     }
 
+    LaunchedEffect(audioManager) {
+        outputDevices = withContext(Dispatchers.IO) {
+            resolveOutputDevices(audioManager)
+        }
+    }
+
     DisposableEffect(audioManager) {
         val deviceCallback = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                outputDevices = resolveOutputDevices(audioManager)
+                coroutineScope.launch(Dispatchers.IO) {
+                    outputDevices = resolveOutputDevices(audioManager)
+                }
             }
 
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                outputDevices = resolveOutputDevices(audioManager)
+                coroutineScope.launch(Dispatchers.IO) {
+                    outputDevices = resolveOutputDevices(audioManager)
+                }
             }
         }
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
@@ -128,50 +151,11 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .background(BackgroundBlack)
     ) {
-        // Background Layer marked as Haze source so GlassSurface blurs album art & gradient behind it.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-        ) {
-            if (track?.albumArtUri != null) {
-                SubcomposeAsyncImage(
-                    model = track.albumArtUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(radius = 25.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color.Black.copy(alpha = 0.30f),
-                                    Color.Black.copy(alpha = 0.70f),
-                                    Color.Black.copy(alpha = 0.98f)
-                                )
-                            )
-                        )
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    dominantColor.copy(alpha = 0.88f),
-                                    dominantColor.copy(alpha = 0.40f),
-                                    BackgroundBlack
-                                )
-                            )
-                        )
-                )
-            }
-        }
+        NowPlayingBackground(
+            albumArtUri = track?.albumArtUri,
+            useBlurredArtBackground = useBlurredArtBackground,
+            dominantColor = dominantColor
+        )
 
         Column(
             modifier = Modifier
@@ -187,7 +171,7 @@ fun NowPlayingScreen(
 
             NowPlayingArtwork(
                 track = track,
-                onClick = { showLyricsSheet = !showLyricsSheet },
+                onClick = remember { { showLyricsSheet = !showLyricsSheet } },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
@@ -199,38 +183,18 @@ fun NowPlayingScreen(
                 track = track,
                 isFavorite = uiState.isFavorite,
                 onToggleFavorite = onToggleFavorite,
-                onAddClick = { showAddToPlaylistSheet = true },
-                onMenuClick = { showOptionsMenuSheet = true }
+                onAddClick = remember { { showAddToPlaylistSheet = true } },
+                onMenuClick = remember { { showOptionsMenuSheet = true } }
             )
 
-            val currentLyricText = remember(uiState.lyrics, uiState.activeLyricIndex) {
-                when {
-                    uiState.lyrics.isEmpty() -> "No lyrics"
-                    uiState.activeLyricIndex in uiState.lyrics.indices -> {
-                        uiState.lyrics[uiState.activeLyricIndex].text.trim().ifBlank { "..." }
-                    }
-                    else -> "..."
-                }
-            }
-            Text(
-                text = currentLyricText,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                ),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showLyricsSheet = true }
-                    .padding(top = 8.dp, bottom = 12.dp)
+            CurrentLyricLinePreview(
+                lyrics = uiState.lyrics,
+                activeLyricIndexFlow = activeLyricIndexFlow,
+                onClick = remember { { showLyricsSheet = true } }
             )
 
             PlaybackProgressSection(
-                currentPositionMs = uiState.currentPositionMs,
-                durationMs = uiState.durationMs,
-                progress = uiState.progress,
+                progressFlow = progressFlow,
                 audioSpec = uiState.audioSpec,
                 onSeekTo = onSeekTo
             )
@@ -255,34 +219,39 @@ fun NowPlayingScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             BottomGlassPanel(
-                hazeState = hazeState,
                 showLyricsSheet = showLyricsSheet,
                 deviceName = activeDeviceName,
-                onAudioOutputClick = { showAudioOutputDialog = true },
-                onLyricsToggle = { showLyricsSheet = !showLyricsSheet }
+                onAudioOutputClick = remember { { showAudioOutputDialog = true } },
+                onLyricsToggle = remember { { showLyricsSheet = !showLyricsSheet } }
             )
         }
 
         AnimatedVisibility(
             visible = showLyricsSheet,
             enter = slideInVertically(initialOffsetY = { fullHeight -> fullHeight }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { fullHeight -> fullHeight }) + fadeOut()
+            exit = fadeOut()
         ) {
             SyncedLyricsSheet(
                 lyrics = uiState.lyrics,
-                activeLyricIndex = uiState.activeLyricIndex,
+                activeLyricIndexFlow = activeLyricIndexFlow,
                 trackTitle = track?.title ?: "",
                 trackArtist = track?.artist ?: "",
+                albumArtUri = track?.albumArtUri,
+                isFavorite = uiState.isFavorite,
                 isFetchingLyrics = uiState.isFetchingLyrics,
                 lyricsError = uiState.lyricsError,
-                onClose = { showLyricsSheet = false },
+                onClose = remember { { showLyricsSheet = false } },
                 onSearchOnlineLyrics = viewModel::fetchLyricsFromApi,
                 onImportLyrics = { lyricsPickerLauncher.launch(arrayOf("*/*")) },
-                onSeekTo = onSeekTo
+                onSeekTo = onSeekTo,
+                onToggleFavorite = onToggleFavorite,
+                onAddToPlaylist = { showAddToPlaylistSheet = true },
+                onShowOptions = { showOptionsMenuSheet = true }
             )
         }
 
         if (showAddToPlaylistSheet) {
+            val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle()
             AddToPlaylistBottomSheet(
                 playlists = userPlaylists,
                 onSelectPlaylist = { playlistId ->
@@ -330,4 +299,96 @@ fun NowPlayingScreen(
             )
         }
     }
+}
+
+@Composable
+private fun NowPlayingBackground(
+    albumArtUri: String?,
+    useBlurredArtBackground: Boolean,
+    dominantColor: Color
+) {
+    val artScrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = 0.30f),
+                Color.Black.copy(alpha = 0.70f),
+                Color.Black.copy(alpha = 0.98f)
+            )
+        )
+    }
+
+    if (useBlurredArtBackground && albumArtUri != null) {
+        // Single-pass downsampled blur cached in an offscreen compositing layer.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+        ) {
+            TrackArtworkImage(
+                albumArtUri = albumArtUri,
+                contentDescription = null,
+                targetSizePx = 160,
+                crossfade = true,
+                useRgb565 = true,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(radius = 20.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(artScrimBrush)
+            )
+        }
+    } else {
+        val gradientBrush = remember(dominantColor) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    dominantColor.copy(alpha = 0.88f),
+                    dominantColor.copy(alpha = 0.40f),
+                    BackgroundBlack
+                )
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(gradientBrush)
+        )
+    }
+}
+
+@Composable
+private fun CurrentLyricLinePreview(
+    lyrics: List<LyricLine>,
+    activeLyricIndexFlow: StateFlow<Int>,
+    onClick: () -> Unit
+) {
+    val activeLyricIndex by activeLyricIndexFlow.collectAsStateWithLifecycle()
+    val currentLyricText = remember(lyrics, activeLyricIndex) {
+        when {
+            lyrics.isEmpty() -> "No lyrics"
+            activeLyricIndex in lyrics.indices -> {
+                lyrics[activeLyricIndex].text.trim().ifBlank { "..." }
+            }
+            else -> "..."
+        }
+    }
+
+    Text(
+        text = currentLyricText,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp
+        ),
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(top = 8.dp, bottom = 12.dp)
+    )
 }

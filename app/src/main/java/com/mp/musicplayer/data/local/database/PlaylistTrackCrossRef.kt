@@ -17,7 +17,8 @@ import androidx.room.Index
     ],
     indices = [
         Index(value = ["playlistId"]),
-        Index(value = ["trackId"])
+        Index(value = ["trackId"]),
+        Index(value = ["playlistId", "position"], name = "index_playlist_tracks_playlistId_position")
     ]
 )
 data class PlaylistTrackCrossRef(

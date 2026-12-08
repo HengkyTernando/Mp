@@ -17,12 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircleOutline
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,18 +28,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.theme.ActiveCyan
 import com.mp.musicplayer.presentation.theme.SurfaceDark
 import com.mp.musicplayer.presentation.theme.TextPrimary
 import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 
 @Composable
 fun NowPlayingDragHandle(
@@ -86,33 +80,14 @@ fun NowPlayingArtwork(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        if (track?.albumArtUri != null) {
-            SubcomposeAsyncImage(
-                model = track.albumArtUri,
-                contentDescription = track.album,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                error = { LargeArtworkFallback() }
-            )
-        } else {
-            LargeArtworkFallback()
-        }
-    }
-}
-
-@Composable
-private fun LargeArtworkFallback() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SurfaceDark),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = TextTertiary,
-            modifier = Modifier.size(72.dp)
+        TrackArtworkImage(
+            albumArtUri = track?.albumArtUri,
+            contentDescription = track?.album,
+            targetSizePx = 720,
+            fallbackIconRes = R.drawable.ic_music_note,
+            fallbackIconSize = 72.dp,
+            crossfade = true,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
@@ -160,7 +135,7 @@ fun TrackInfoRow(
         ) {
             IconButton(onClick = onAddClick) {
                 Icon(
-                    imageVector = Icons.Rounded.AddCircleOutline,
+                    painter = painterResource(R.drawable.ic_add_circle_outline),
                     contentDescription = "Add to Playlist",
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(24.dp)
@@ -169,7 +144,9 @@ fun TrackInfoRow(
 
             IconButton(onClick = onToggleFavorite, enabled = track != null) {
                 Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    painter = painterResource(
+                        if (isFavorite) R.drawable.ic_star else R.drawable.ic_star_border
+                    ),
                     contentDescription = if (isFavorite) "Remove Star" else "Add Star",
                     tint = if (isFavorite) ActiveCyan else Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(26.dp)
@@ -178,7 +155,7 @@ fun TrackInfoRow(
 
             IconButton(onClick = onMenuClick) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    painter = painterResource(R.drawable.ic_more_vert),
                     contentDescription = "Options",
                     tint = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier.size(24.dp)

@@ -1,5 +1,6 @@
 package com.mp.musicplayer.presentation.mix
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mp.musicplayer.domain.model.Playlist
@@ -12,6 +13,7 @@ import kotlinx.coroutines.launch
 
 sealed interface MixUiState {
     data object Loading : MixUiState
+    @Immutable
     data class Success(val playlists: List<Playlist>) : MixUiState
 }
 

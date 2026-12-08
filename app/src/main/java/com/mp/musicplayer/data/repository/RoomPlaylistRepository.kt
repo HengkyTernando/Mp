@@ -12,6 +12,8 @@ import com.mp.musicplayer.domain.repository.PlaylistRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
@@ -27,10 +29,14 @@ class RoomPlaylistRepository(
     override fun observePlaylists(): Flow<List<Playlist>> =
         playlistDao.observePlaylistsWithTracks()
             .map { playlists -> playlists.map { it.toDomain() } }
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
 
     override fun observePlaylistById(playlistId: Long): Flow<Playlist?> =
         playlistDao.observePlaylistWithTracks(playlistId)
             .map { it?.toDomain() }
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
 
     override suspend fun createPlaylist(name: String): Long = withContext(ioDispatcher) {
         val trimmedName = name.trim()
@@ -66,13 +72,18 @@ class RoomPlaylistRepository(
     override fun observeFavorites(): Flow<List<FavoriteTrack>> =
         favoriteDao.observeFavorites()
             .map { favorites -> favorites.map { it.toDomain() } }
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
 
     override fun observeFavoriteTrackIds(): Flow<Set<Long>> =
         favoriteDao.observeFavoriteTrackIds()
             .map { it.toSet() }
+            .distinctUntilChanged()
+            .flowOn(ioDispatcher)
 
     override fun isFavorite(trackId: Long): Flow<Boolean> =
         favoriteDao.isFavorite(trackId)
+            .distinctUntilChanged()
 
     override suspend fun toggleFavorite(trackId: Long): Boolean = withContext(ioDispatcher) {
         val currentlyFavorite = favoriteDao.isFavoriteOnce(trackId)

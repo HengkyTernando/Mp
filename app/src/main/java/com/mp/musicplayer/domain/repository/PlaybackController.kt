@@ -1,5 +1,6 @@
 package com.mp.musicplayer.domain.repository
 
+import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.PlaybackState
 import com.mp.musicplayer.domain.model.Track
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface PlaybackController {
     val playbackState: StateFlow<PlaybackState>
+    val playbackProgress: StateFlow<PlaybackProgress>
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean = false)
     fun playTrack(track: Track, queue: List<Track> = listOf(track))

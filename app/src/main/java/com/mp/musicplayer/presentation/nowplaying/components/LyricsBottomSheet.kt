@@ -1,10 +1,12 @@
 package com.mp.musicplayer.presentation.nowplaying.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -24,16 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.FormatQuote
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,32 +41,39 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.LyricLine
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 @Composable
 fun SyncedLyricsSheet(
     lyrics: List<LyricLine>,
-    activeLyricIndex: Int,
+    activeLyricIndexFlow: StateFlow<Int>,
     trackTitle: String,
     trackArtist: String,
     isFetchingLyrics: Boolean,
@@ -79,70 +82,207 @@ fun SyncedLyricsSheet(
     onSearchOnlineLyrics: () -> Unit,
     onImportLyrics: () -> Unit,
     onSeekTo: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    albumArtUri: String? = null,
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onShowOptions: (() -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val screenHeightPx = remember(density, configuration.screenHeightDp) {
+        with(density) { configuration.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
+    }
+
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val collapseSheet: () -> Unit = remember(coroutineScope, screenHeightPx, onClose) {
+        {
+            coroutineScope.launch {
+                animate(
+                    initialValue = dragOffsetY,
+                    targetValue = screenHeightPx,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) { value, _ -> dragOffsetY = value }
+                onClose()
+            }
+        }
+    }
+
+    BackHandler(enabled = true) {
+        collapseSheet()
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BackgroundBlack.copy(alpha = 0.96f))
+            .background(Color.Black.copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 15f) {
-                        onClose()
+            .graphicsLayer {
+                val totalProgress = (dragOffsetY / screenHeightPx).coerceIn(0f, 1f)
+                translationY = dragOffsetY
+                val overlayScale = 1.0f - (totalProgress * 0.10f)
+                scaleX = overlayScale
+                scaleY = overlayScale
+                alpha = 1.0f - (totalProgress * 0.50f)
+            }
+            .pointerInput(screenHeightPx) {
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        coroutineScope.launch {
+                            val thresholdY = screenHeightPx * 0.25f
+                            if (dragOffsetY > thresholdY) {
+                                animate(
+                                    initialValue = dragOffsetY,
+                                    targetValue = screenHeightPx,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                ) { value, _ -> dragOffsetY = value }
+                                onClose()
+                            } else {
+                                animate(
+                                    initialValue = dragOffsetY,
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        stiffness = Spring.StiffnessMediumLow,
+                                        dampingRatio = Spring.DampingRatioLowBouncy
+                                    )
+                                ) { value, _ -> dragOffsetY = value }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        coroutineScope.launch {
+                            animate(
+                                initialValue = dragOffsetY,
+                                targetValue = 0f,
+                                animationSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    dampingRatio = Spring.DampingRatioLowBouncy
+                                )
+                            ) { value, _ -> dragOffsetY = value }
+                        }
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
                     }
-                }
+                )
             }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Clean Top Header (Only Close button & Title/Artist)
+            // Drag handle
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp, bottom = 8.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.35f))
+                    .align(Alignment.CenterHorizontally)
+            )
+
+            // Header matching screenshot layout
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Close Lyrics",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = trackTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    TrackArtworkImage(
+                        albumArtUri = albumArtUri,
+                        contentDescription = trackTitle,
+                        targetSizePx = 120,
+                        fallbackIconRes = R.drawable.ic_music_note,
+                        fallbackIconSize = 18.dp,
+                        crossfade = false,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(8.dp))
                     )
-                    Text(
-                        text = trackArtist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = trackTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp
+                            ),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = trackArtist,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.size(48.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onAddToPlaylist != null) {
+                        IconButton(onClick = onAddToPlaylist) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_add),
+                                contentDescription = "Add to Playlist",
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+
+                    if (onToggleFavorite != null) {
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                painter = painterResource(
+                                    if (isFavorite) R.drawable.ic_star else R.drawable.ic_star_border
+                                ),
+                                contentDescription = "Favorite",
+                                tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    if (onShowOptions != null) {
+                        IconButton(onClick = onShowOptions) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_more_vert),
+                                contentDescription = "Options",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = collapseSheet) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyboard_arrow_down),
+                            contentDescription = "Close Lyrics",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             when {
                 isFetchingLyrics -> {
@@ -151,19 +291,18 @@ fun SyncedLyricsSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = ActiveCyan)
+                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 text = "Mencari lirik dari LRCLIB...",
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = TextPrimary
+                                color = Color.White
                             )
                         }
                     }
                 }
 
                 lyrics.isEmpty() -> {
-                    // Center Empty State with Search & Import Buttons
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -172,23 +311,23 @@ fun SyncedLyricsSheet(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Rounded.FormatQuote,
+                                painter = painterResource(R.drawable.ic_format_quote),
                                 contentDescription = null,
-                                tint = TextTertiary,
+                                tint = Color.White.copy(alpha = 0.40f),
                                 modifier = Modifier.size(64.dp)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = lyricsError ?: "No lyrics",
+                                text = lyricsError ?: "Belum Ada Lirik",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
+                                color = Color.White,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Cari lirik secara online dari LRCLIB atau import file .lrc lokal ke aplikasi.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
+                                color = Color.White.copy(alpha = 0.70f),
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(24.dp))
@@ -196,12 +335,12 @@ fun SyncedLyricsSheet(
                                 onClick = onSearchOnlineLyrics,
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ActiveCyan,
-                                    contentColor = BackgroundBlack
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 )
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
+                                    painter = painterResource(R.drawable.ic_cloud_download),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -214,15 +353,15 @@ fun SyncedLyricsSheet(
                             Spacer(modifier = Modifier.height(12.dp))
                             TextButton(onClick = onImportLyrics) {
                                 Icon(
-                                    imageVector = Icons.Rounded.FileOpen,
+                                    painter = painterResource(R.drawable.ic_file_open),
                                     contentDescription = null,
-                                    tint = ActiveCyan,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Tambah Lirik Lokal (.lrc)",
-                                    color = ActiveCyan,
+                                    color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -231,18 +370,17 @@ fun SyncedLyricsSheet(
                 }
 
                 else -> {
+                    val activeLyricIndex by activeLyricIndexFlow.collectAsStateWithLifecycle()
                     val listState = rememberLazyListState()
                     val isDragged by listState.interactionSource.collectIsDraggedAsState()
                     var isManualScrolled by remember { mutableStateOf(false) }
 
-                    // Detect user manual drag gesture
                     LaunchedEffect(isDragged) {
                         if (isDragged) {
                             isManualScrolled = true
                         }
                     }
 
-                    // Auto scroll to active lyric index if not manually scrolled
                     LaunchedEffect(activeLyricIndex) {
                         if (!isManualScrolled && activeLyricIndex in lyrics.indices) {
                             listState.animateScrollToItem(
@@ -252,48 +390,37 @@ fun SyncedLyricsSheet(
                         }
                     }
 
+                    val activeLineId = lyrics.getOrNull(activeLyricIndex)?.id
+
                     Box(modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 40.dp, bottom = 200.dp)
+                            contentPadding = PaddingValues(top = 24.dp, bottom = 220.dp)
                         ) {
-                            itemsIndexed(lyrics) { index, lyricLine ->
+                            items(
+                                items = lyrics,
+                                key = { it.id },
+                                contentType = { "lyric_line" }
+                            ) { lyricLine ->
                                 val isSynced = lyricLine.timestampMs >= 0L
-                                val isActive = isSynced && index == activeLyricIndex
-                                val textColor = when {
-                                    !isSynced -> Color.White.copy(alpha = 0.85f)
-                                    isActive -> ActiveCyan
-                                    else -> Color.White.copy(alpha = 0.35f)
-                                }
-                                val fontSize = if (isActive) 24.sp else 19.sp
-                                val fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
-
-                                Text(
-                                    text = lyricLine.text.ifBlank { "•••" },
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontSize = fontSize,
-                                        fontWeight = fontWeight,
-                                        lineHeight = (fontSize.value * 1.35f).sp
-                                    ),
-                                    color = textColor,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable(enabled = isSynced) { onSeekTo(lyricLine.timestampMs) }
-                                        .padding(vertical = 12.dp, horizontal = 12.dp)
+                                val isActive = isSynced && lyricLine.id == activeLineId
+                                LyricLineRow(
+                                    lyricLine = lyricLine,
+                                    isSynced = isSynced,
+                                    isActive = isActive,
+                                    onSeekTo = onSeekTo
                                 )
                             }
                         }
 
-                        // Floating Sync Button at the Bottom when manually scrolled
                         if (isManualScrolled && activeLyricIndex in lyrics.indices) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 32.dp)
                                     .clip(CircleShape)
-                                    .background(ActiveCyan)
+                                    .background(MaterialTheme.colorScheme.primary)
                                     .clickable {
                                         coroutineScope.launch {
                                             isManualScrolled = false
@@ -313,15 +440,15 @@ fun SyncedLyricsSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Sync,
+                                        painter = painterResource(R.drawable.ic_sync),
                                         contentDescription = "Sync Lyrics",
-                                        tint = BackgroundBlack,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = "Sync",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = BackgroundBlack
+                                        color = MaterialTheme.colorScheme.onPrimary
                                     )
                                 }
                             }
@@ -330,5 +457,91 @@ fun SyncedLyricsSheet(
                 }
             }
         }
+    }
+}
+
+/**
+ * Lyrics Line Row matching screenshot typography:
+ * - Active Line: Large 30sp Bold white with subtle ambient text glow shadow.
+ * - Inactive Line: 26sp Bold dimmed white (alpha 0.28) with soft blur depth-of-field.
+ * - Left aligned with generous vertical padding.
+ */
+@Composable
+private fun LyricLineRow(
+    lyricLine: LyricLine,
+    isSynced: Boolean,
+    isActive: Boolean,
+    onSeekTo: (Long) -> Unit
+) {
+    val targetFontSize = when {
+        !isSynced -> 22f
+        isActive -> 30f
+        else -> 26f
+    }
+    val targetAlpha = when {
+        !isSynced -> 0.85f
+        isActive -> 1.0f
+        else -> 0.28f
+    }
+    val targetBlur = when {
+        !isSynced -> 0f
+        isActive -> 0f
+        else -> 1.5f
+    }
+
+    val animatedFontSize by animateFloatAsState(
+        targetValue = targetFontSize,
+        animationSpec = tween(durationMillis = 250),
+        label = "LyricFontSize"
+    )
+    val animatedAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 250),
+        label = "LyricAlpha"
+    )
+    val animatedBlur by animateFloatAsState(
+        targetValue = targetBlur,
+        animationSpec = tween(durationMillis = 250),
+        label = "LyricBlur"
+    )
+
+    val textShadow = if (isActive) {
+        Shadow(
+            color = Color.White.copy(alpha = 0.55f),
+            offset = Offset(0f, 0f),
+            blurRadius = 18f
+        )
+    } else {
+        null
+    }
+
+    val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val modifierWithBlur = if (supportsHardwareBlur && animatedBlur > 0.1f) {
+        Modifier.blur(animatedBlur.dp)
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = isSynced) { onSeekTo(lyricLine.timestampMs) }
+            .then(modifierWithBlur)
+            .padding(vertical = 12.dp, horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = lyricLine.text.ifBlank { "•••" },
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = animatedFontSize.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = (animatedFontSize * 1.32f).sp,
+                shadow = textShadow,
+                textAlign = TextAlign.Start
+            ),
+            color = Color.White.copy(alpha = animatedAlpha),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

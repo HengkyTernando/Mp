@@ -19,7 +19,7 @@ val repositoryModule = module {
 
     single { RecentlyPlayedRepository(androidContext()) }
 
-    single { LyricsApiService() }
+    single { LyricsApiService(cacheDir = androidContext().cacheDir) }
 
     single {
         LrcRepository(
@@ -36,7 +36,10 @@ val repositoryModule = module {
     }
 
     single<MusicRepository> {
-        MediaStoreAudioRepository(contentResolver = get())
+        MediaStoreAudioRepository(
+            context = androidContext(),
+            contentResolver = get()
+        )
     }
 
     single<PlaylistRepository> {

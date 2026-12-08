@@ -7,18 +7,29 @@ import com.mp.musicplayer.domain.model.Album
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.domain.repository.MusicRepository
 import com.mp.musicplayer.presentation.browse.BrowseUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val musicRepository: MusicRepository,
-    private val recentlyPlayedRepository: RecentlyPlayedRepository
+    recentlyPlayedRepository: RecentlyPlayedRepository
 ) : ViewModel() {
 
-    val uiState: StateFlow<BrowseUiState> = musicRepository.observeTracks()
+    private val tracksFlow = musicRepository.observeTracks()
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            replay = 1
+        )
+
+    val uiState: StateFlow<BrowseUiState> = tracksFlow
         .map { tracks ->
             if (tracks.isEmpty()) {
                 BrowseUiState.Empty
@@ -30,7 +41,7 @@ class HomeViewModel(
                             id = albumId,
                             title = sampleTrack.album,
                             artist = sampleTrack.artist,
-                            albumArtUri = sampleTrack.albumArtUri,
+                            albumArtUri = albumTracks.firstNotNullOfOrNull { it.albumArtUri },
                             trackCount = albumTracks.size
                         )
                     }
@@ -38,6 +49,7 @@ class HomeViewModel(
                 BrowseUiState.Success(albums)
             }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
@@ -46,7 +58,7 @@ class HomeViewModel(
 
     val recentlyPlayedTracks: StateFlow<List<Track>> = combine(
         recentlyPlayedRepository.recentlyPlayedIds,
-        musicRepository.observeTracks()
+        tracksFlow
     ) { ids, tracks ->
         if (tracks.isEmpty()) return@combine emptyList()
 
@@ -58,9 +70,20 @@ class HomeViewModel(
             val matched = ids.mapNotNull { trackMap[it] }
             if (matched.isEmpty()) tracks.take(5) else matched.take(5)
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = emptyList()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    fun onPermissionResult(granted: Boolean) {
+        if (granted) {
+            viewModelScope.launch {
+                musicRepository.invalidateCache()
+                musicRepository.getAllTracks()
+            }
+        }
+    }
 }

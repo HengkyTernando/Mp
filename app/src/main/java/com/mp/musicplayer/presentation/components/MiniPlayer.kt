@@ -1,6 +1,5 @@
 package com.mp.musicplayer.presentation.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,52 +13,48 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mp.musicplayer.R
+import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.Track
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.GlassFillElevated
-import com.mp.musicplayer.presentation.theme.SurfaceDark
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Floating glassmorphism Mini Player connected to live playback state.
+ * Updated to follow Material Design 3 guidelines with M3 ColorScheme.
  */
 @Composable
 fun MiniPlayer(
     track: Track,
     isPlaying: Boolean,
-    progress: Float,
+    progressFlow: StateFlow<PlaybackProgress>,
     hazeState: HazeState,
     onClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    blurEnabled: Boolean = true
 ) {
     GlassSurface(
         hazeState = hazeState,
         shape = RoundedCornerShape(20.dp),
-        backgroundColor = GlassFillElevated,
+        backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
+        blurEnabled = blurEnabled,
+        cacheKey = track.albumArtUri,
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
@@ -72,35 +67,17 @@ fun MiniPlayer(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                TrackArtworkImage(
+                    albumArtUri = track.albumArtUri,
+                    contentDescription = track.album,
+                    targetSizePx = 144,
+                    fallbackIconRes = R.drawable.ic_music_note,
+                    fallbackIconSize = 22.dp,
+                    crossfade = false,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceDark),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (track.albumArtUri != null) {
-                        SubcomposeAsyncImage(
-                            model = track.albumArtUri,
-                            contentDescription = track.album,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                            error = {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = null,
-                                    tint = TextTertiary
-                                )
-                            }
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = TextTertiary
-                        )
-                    }
-                }
+                        .clip(RoundedCornerShape(12.dp))
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -111,14 +88,14 @@ fun MiniPlayer(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -126,33 +103,47 @@ fun MiniPlayer(
 
                 IconButton(onClick = onTogglePlayPause) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        painter = painterResource(
+                            if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow
+                        ),
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(28.dp)
                     )
                 }
 
                 IconButton(onClick = onNext) {
                     Icon(
-                        imageVector = Icons.Rounded.SkipNext,
+                        painter = painterResource(R.drawable.ic_skip_next),
                         contentDescription = "Next",
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(26.dp)
                     )
                 }
             }
 
-            LinearProgressIndicator(
-                progress = { progress.coerceIn(0f, 1f) },
+            MiniPlayerProgressBar(
+                progressFlow = progressFlow,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp)
-                    .height(2.dp),
-                color = ActiveCyan,
-                trackColor = Color.White.copy(alpha = 0.12f)
+                    .height(2.dp)
             )
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progressFlow: StateFlow<PlaybackProgress>,
+    modifier: Modifier = Modifier
+) {
+    val playbackProgress by progressFlow.collectAsStateWithLifecycle()
+    LinearProgressIndicator(
+        progress = { playbackProgress.progress },
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+    )
 }

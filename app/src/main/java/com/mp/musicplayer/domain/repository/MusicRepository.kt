@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
  */
 interface MusicRepository {
     fun observeTracks(): Flow<List<Track>>
+    fun invalidateCache()
     suspend fun getAllTracks(): List<Track>
     suspend fun getTrackById(trackId: Long): Track?
     suspend fun getTracksByIds(trackIds: List<Long>): List<Track>

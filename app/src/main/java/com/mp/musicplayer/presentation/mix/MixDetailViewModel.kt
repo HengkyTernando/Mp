@@ -1,22 +1,24 @@
 package com.mp.musicplayer.presentation.mix
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mp.musicplayer.domain.model.Playlist
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.domain.repository.MusicRepository
 import com.mp.musicplayer.domain.repository.PlaylistRepository
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 sealed interface MixDetailUiState {
     data object Loading : MixDetailUiState
+    @Immutable
     data class Success(
         val playlist: Playlist,
         val mixTracks: List<Track>,
@@ -24,30 +26,31 @@ sealed interface MixDetailUiState {
     ) : MixDetailUiState
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class MixDetailViewModel(
     private val playlistId: Long,
     private val playlistRepository: PlaylistRepository,
     private val musicRepository: MusicRepository
 ) : ViewModel() {
 
-    val uiState: StateFlow<MixDetailUiState> = playlistRepository.observePlaylistById(playlistId)
-        .flatMapLatest { playlist ->
-            if (playlist == null) {
-                flowOf(MixDetailUiState.Loading)
-            } else {
-                musicRepository.observeTracks().map { allTracks ->
-                    val trackMap = allTracks.associateBy { it.id }
-                    val mixTracks = playlist.trackIds.mapNotNull { trackMap[it] }
+    val uiState: StateFlow<MixDetailUiState> = combine(
+        playlistRepository.observePlaylistById(playlistId),
+        musicRepository.observeTracks()
+    ) { playlist, allTracks ->
+        if (playlist == null) {
+            MixDetailUiState.Loading
+        } else {
+            val trackMap = allTracks.associateBy { it.id }
+            val mixTracks = playlist.trackIds.mapNotNull { trackMap[it] }
 
-                    MixDetailUiState.Success(
-                        playlist = playlist,
-                        mixTracks = mixTracks,
-                        allAvailableTracks = allTracks
-                    )
-                }
-            }
-        }.stateIn(
+            MixDetailUiState.Success(
+                playlist = playlist,
+                mixTracks = mixTracks,
+                allAvailableTracks = allTracks
+            )
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = MixDetailUiState.Loading
@@ -65,9 +68,16 @@ class MixDetailViewModel(
         }
     }
 
-    fun deleteMix() {
+    fun deleteMix(onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
-            playlistRepository.deletePlaylist(playlistId)
+            try {
+                playlistRepository.deletePlaylist(playlistId)
+                onDeleted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep user on screen if deletion fails
+            }
         }
     }
 }

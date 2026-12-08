@@ -16,10 +16,12 @@ import kotlinx.coroutines.withContext
  * and audio metadata extraction to [AudioSpecsExtractor] off the main thread.
  */
 class LocalAudioMetadataRepository(
-    private val context: Context,
+    context: Context,
     private val lrcRepository: LrcRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AudioMetadataRepository {
+
+    private val appContext: Context = context.applicationContext
 
     override suspend fun getLyricsForTrack(track: Track): List<LyricLine> =
         lrcRepository.getLyricsForTrack(track)
@@ -28,6 +30,6 @@ class LocalAudioMetadataRepository(
         lrcRepository.importLyricsFromSafUri(trackId = trackId, safUri = uri.toUri())
 
     override suspend fun getAudioSpecs(track: Track): String? = withContext(ioDispatcher) {
-        AudioSpecsExtractor.extractSpecs(context, track)
+        AudioSpecsExtractor.extractSpecs(appContext, track)
     }
 }

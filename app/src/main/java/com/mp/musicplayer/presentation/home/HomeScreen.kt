@@ -1,12 +1,17 @@
 package com.mp.musicplayer.presentation.home
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,50 +33,49 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
+import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Album
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.presentation.browse.BrowseUiState
+import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.components.formatTrackDuration
-import com.mp.musicplayer.presentation.theme.ActiveCyan
-import com.mp.musicplayer.presentation.theme.BackgroundBlack
-import com.mp.musicplayer.presentation.theme.GlassBorder
-import com.mp.musicplayer.presentation.theme.GlassFill
-import com.mp.musicplayer.presentation.theme.SurfaceDark
-import com.mp.musicplayer.presentation.theme.TextPrimary
-import com.mp.musicplayer.presentation.theme.TextSecondary
-import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
+
+private object NotificationPermissionPromptGuard {
+    var hasPrompted: Boolean = false
+}
 
 @Composable
 fun HomeScreen(
@@ -79,9 +83,11 @@ fun HomeScreen(
     onAlbumClick: (Long) -> Unit,
     onFavoritesClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onTrackOptionClick: (Track) -> Unit = {},
     viewModel: HomeViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recentlyPlayedTracks by viewModel.recentlyPlayedTracks.collectAsStateWithLifecycle()
 
@@ -91,51 +97,107 @@ fun HomeScreen(
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
 
-    val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
-    } else {
-        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
-
     var audioGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasRequestedAudioPermission by rememberSaveable { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        audioGranted = results[audioPermission]
-            ?: (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {}
+
+    val requestNotificationIfNeeded = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationPermissionPromptGuard.hasPrompted &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            NotificationPermissionPromptGuard.hasPrompted = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val nowGranted = granted ||
+            (ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED)
+        if (nowGranted && !audioGranted) {
+            viewModel.onPermissionResult(true)
+        }
+        audioGranted = nowGranted
+        if (nowGranted) {
+            requestNotificationIfNeeded()
+        }
     }
 
     LaunchedEffect(audioPermission) {
-        val missing = requiredPermissions.filter { perm ->
-            ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+        val nowGranted = ContextCompat.checkSelfPermission(
+            context,
+            audioPermission
+        ) == PackageManager.PERMISSION_GRANTED
+        if (nowGranted && !audioGranted) {
+            viewModel.onPermissionResult(true)
         }
-        if (missing.isNotEmpty()) {
-            permissionLauncher.launch(missing.toTypedArray())
+        audioGranted = nowGranted
+
+        if (!nowGranted && !hasRequestedAudioPermission) {
+            hasRequestedAudioPermission = true
+            audioPermissionLauncher.launch(audioPermission)
+        } else if (nowGranted) {
+            requestNotificationIfNeeded()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    audioPermission
+                ) == PackageManager.PERMISSION_GRANTED
+                if (nowGranted && !audioGranted) {
+                    audioGranted = true
+                    viewModel.onPermissionResult(true)
+                } else {
+                    audioGranted = nowGranted
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(BackgroundBlack)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Home",
                 style = MaterialTheme.typography.headlineLarge,
-                color = TextPrimary
+                color = MaterialTheme.colorScheme.onBackground
             )
+
+            IconButton(onClick = onFavoritesClick) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_star),
+                    contentDescription = "Favorites",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
 
         if (!audioGranted) {
@@ -147,36 +209,50 @@ fun HomeScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        imageVector = Icons.Rounded.Album,
+                        painter = painterResource(R.drawable.ic_album),
                         contentDescription = null,
-                        tint = TextTertiary,
+                        tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(56.dp)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Akses Audio Diperlukan",
+                        text = "Audio Permission Required",
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Izinkan aplikasi membaca file audio lokal agar album dan lagu Anda tampil.",
+                        text = "Allow permission to access local audio files so your albums and songs can be displayed.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Button(
-                        onClick = { permissionLauncher.launch(requiredPermissions) },
+                        onClick = {
+                            val activity = context.findActivity()
+                            val shouldShowRationale = activity != null &&
+                                ActivityCompat.shouldShowRequestPermissionRationale(activity, audioPermission)
+                            if (hasRequestedAudioPermission && !shouldShowRationale) {
+                                val settingsIntent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null)
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(settingsIntent)
+                            } else {
+                                hasRequestedAudioPermission = true
+                                audioPermissionLauncher.launch(audioPermission)
+                            }
+                        },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ActiveCyan,
-                            contentColor = BackgroundBlack
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
                         Text(
-                            text = "Izinkan Akses Audio",
+                            text = "Grant Permission",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                     }
@@ -191,51 +267,44 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = ActiveCyan)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             }
 
             BrowseUiState.Empty -> {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 32.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    FavoritesShortcutCard(onClick = onFavoritesClick)
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.Album,
-                                contentDescription = null,
-                                tint = TextTertiary,
-                                modifier = Modifier.size(56.dp)
-                            )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = "Belum Ada Album Lokal",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = TextPrimary,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Tambahkan file audio ke perangkat Anda untuk melihat album.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_album),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "No Local Albums Found",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Add audio files to your device storage to view your albums.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
 
             is BrowseUiState.Success -> {
+                val recentPreview = remember(recentlyPlayedTracks) { recentlyPlayedTracks.take(5) }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
@@ -243,38 +312,50 @@ fun HomeScreen(
                         start = 20.dp,
                         end = 20.dp,
                         top = 4.dp,
-                        bottom = 176.dp
+                        bottom = 180.dp
                     ),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item(span = { GridItemSpan(2) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            FavoritesShortcutCard(onClick = onFavoritesClick)
-
-                            if (recentlyPlayedTracks.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(
-                                        text = "Recently Played",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = TextPrimary
-                                    )
-
-                                    recentlyPlayedTracks.take(5).forEach { track ->
-                                        RecentlyPlayedTrackRow(
-                                            track = track,
-                                            onClick = { onTrackClick(track, recentlyPlayedTracks) }
-                                        )
-                                    }
-                                }
-                            }
-
+                    if (recentPreview.isNotEmpty()) {
+                        item(
+                            key = "recent_header",
+                            span = { GridItemSpan(2) },
+                            contentType = "section_header"
+                        ) {
                             Text(
-                                text = "Albums",
+                                text = "Recently Played",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(top = 4.dp)
                             )
                         }
+
+                        items(
+                            items = recentPreview,
+                            key = { "recent_${it.id}" },
+                            span = { GridItemSpan(2) },
+                            contentType = { "recent_track" }
+                        ) { track ->
+                            RecentlyPlayedTrackRow(
+                                track = track,
+                                onClick = { onTrackClick(track, recentlyPlayedTracks) },
+                                onOptionClick = { onTrackOptionClick(track) }
+                            )
+                        }
+                    }
+
+                    item(
+                        key = "albums_header",
+                        span = { GridItemSpan(2) },
+                        contentType = "section_header"
+                    ) {
+                        Text(
+                            text = "Albums",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
                     }
 
                     items(
@@ -294,149 +375,81 @@ fun HomeScreen(
 }
 
 @Composable
-private fun FavoritesShortcutCard(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(GlassFill)
-            .border(width = 1.dp, color = GlassBorder, shape = shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ActiveCyan.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = null,
-                tint = ActiveCyan,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Favorites",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = TextPrimary
-            )
-            Text(
-                text = "Lagu yang Anda beri bintang",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-        }
-
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = TextSecondary
-        )
-    }
-}
-
-@Composable
 private fun RecentlyPlayedTrackRow(
     track: Track,
     onClick: () -> Unit,
     onOptionClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(GlassFill)
-            .border(width = 1.dp, color = GlassBorder, shape = shape)
             .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        val artShape = RoundedCornerShape(8.dp)
-        Box(
+        Row(
             modifier = Modifier
-                .size(48.dp)
-                .clip(artShape)
-                .background(SurfaceDark),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(start = 0.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (track.albumArtUri != null) {
-                SubcomposeAsyncImage(
-                    model = track.albumArtUri,
-                    contentDescription = track.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    error = {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = TextTertiary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+            TrackArtworkImage(
+                albumArtUri = track.albumArtUri,
+                contentDescription = track.title,
+                targetSizePx = 144,
+                fallbackIconRes = R.drawable.ic_music_note,
+                fallbackIconSize = 22.dp,
+                crossfade = false,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            } else {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = track.artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = formatTrackDuration(track.duration),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline
+            )
+
+            IconButton(
+                onClick = onOptionClick,
+                modifier = Modifier.size(36.dp)
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(22.dp)
+                    painter = painterResource(R.drawable.ic_more_vert),
+                    contentDescription = "Options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = track.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Text(
-            text = formatTrackDuration(track.duration),
-            style = MaterialTheme.typography.labelSmall,
-            color = TextTertiary
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 60.dp),
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
         )
-
-        IconButton(
-            onClick = onOptionClick,
-            modifier = Modifier.size(36.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Options",
-                tint = TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
     }
 }
 
@@ -449,57 +462,45 @@ private fun HomeAlbumGridItem(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
+            .padding(bottom = 4.dp)
     ) {
-        Box(
+        TrackArtworkImage(
+            albumArtUri = album.albumArtUri,
+            contentDescription = album.title,
+            targetSizePx = 360,
+            fallbackIconRes = R.drawable.ic_album,
+            fallbackIconSize = 44.dp,
+            crossfade = false,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(SurfaceDark),
-            contentAlignment = Alignment.Center
-        ) {
-            if (album.albumArtUri != null) {
-                SubcomposeAsyncImage(
-                    model = album.albumArtUri,
-                    contentDescription = album.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    error = {
-                        Icon(
-                            imageVector = Icons.Rounded.Album,
-                            contentDescription = null,
-                            tint = TextTertiary,
-                            modifier = Modifier.size(44.dp)
-                        )
-                    }
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(44.dp)
-                )
-            }
-        }
+                .clip(RoundedCornerShape(16.dp))
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
             text = album.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            maxLines = 1,
+            style = MaterialTheme.typography.titleMedium.copy(lineHeight = 20.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = album.artist,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
