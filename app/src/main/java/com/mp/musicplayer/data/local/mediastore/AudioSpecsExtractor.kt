@@ -5,24 +5,26 @@ import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.core.net.toUri
 import com.mp.musicplayer.domain.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Utility to extract real audio bitrate (kbps) and sample rate (kHz) using [MediaMetadataRetriever].
+ * Utility to extract real audio bitrate (kbps) and sample rate (kHz) using [MediaMetadataRetriever] on Dispatchers.IO.
  */
 object AudioSpecsExtractor {
 
-    fun extractSpecs(context: Context, track: Track?): String? {
-        if (track == null) return null
+    suspend fun extractSpecs(context: Context, track: Track?): String? = withContext(Dispatchers.IO) {
+        if (track == null) return@withContext null
 
         val retriever = MediaMetadataRetriever()
-        return try {
+        try {
             if (!track.path.isNullOrBlank()) {
                 retriever.setDataSource(track.path)
             } else if (track.uri.isNotBlank()) {
                 retriever.setDataSource(context, track.uri.toUri())
             } else {
-                return null
+                return@withContext null
             }
 
             val bitrateStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)

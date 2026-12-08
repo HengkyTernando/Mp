@@ -9,9 +9,9 @@ import com.mp.musicplayer.domain.repository.PlaylistRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -36,17 +36,14 @@ class MixDetailViewModel(
             if (playlist == null) {
                 flowOf(MixDetailUiState.Loading)
             } else {
-                combine(
-                    musicRepository.observeTracks()
-                ) { allTracks ->
-                    val tracksArray = allTracks.firstOrNull() ?: emptyList()
-                    val trackMap = tracksArray.associateBy { it.id }
+                musicRepository.observeTracks().map { allTracks ->
+                    val trackMap = allTracks.associateBy { it.id }
                     val mixTracks = playlist.trackIds.mapNotNull { trackMap[it] }
 
                     MixDetailUiState.Success(
                         playlist = playlist,
                         mixTracks = mixTracks,
-                        allAvailableTracks = tracksArray
+                        allAvailableTracks = allTracks
                     )
                 }
             }

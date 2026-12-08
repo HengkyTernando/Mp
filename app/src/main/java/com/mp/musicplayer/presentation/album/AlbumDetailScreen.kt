@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -60,6 +61,7 @@ import com.mp.musicplayer.presentation.theme.GlassFill
 import com.mp.musicplayer.presentation.theme.SurfaceDark
 import com.mp.musicplayer.presentation.theme.TextPrimary
 import com.mp.musicplayer.presentation.theme.TextSecondary
+import com.mp.musicplayer.presentation.components.SwipeBackContainer
 import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -85,29 +87,33 @@ fun AlbumDetailScreen(
         )
     )
 
-    Column(
+    SwipeBackContainer(
+        onBackClick = onBackClick,
         modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundBlack)
-            .background(topGradient)
-            .statusBarsPadding()
-    ) {
-        // Top Bar with Chevron-Left Back Button
-        Row(
+    ) { triggerBack ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .background(BackgroundBlack)
+                .background(topGradient)
+                .statusBarsPadding()
         ) {
-            IconButton(onClick = onBackClick) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = "Back",
-                    tint = ActiveCyan,
-                    modifier = Modifier.size(34.dp)
-                )
+            // Top Bar with Chevron-Left Back Button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = triggerBack) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = "Back",
+                        tint = ActiveCyan,
+                        modifier = Modifier.size(34.dp)
+                    )
+                }
             }
-        }
 
         when (val state = uiState) {
             AlbumDetailUiState.Loading -> {
@@ -152,7 +158,8 @@ fun AlbumDetailScreen(
 
                     itemsIndexed(
                         items = state.tracks,
-                        key = { _, track -> track.id }
+                        key = { _, track -> track.id },
+                        contentType = { _, _ -> "track" }
                     ) { index, track ->
                         AlbumTrackRow(
                             trackNumber = if (track.trackNumber > 0) track.trackNumber else index + 1,
@@ -165,6 +172,7 @@ fun AlbumDetailScreen(
             }
         }
     }
+}
 }
 
 @Composable
@@ -311,7 +319,8 @@ private fun AlbumTrackRow(
     trackNumber: Int,
     track: Track,
     isCurrentTrack: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onOptionClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -321,7 +330,7 @@ private fun AlbumTrackRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -355,13 +364,25 @@ private fun AlbumTrackRow(
                 modifier = Modifier.weight(1f)
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Text(
                 text = formatTrackDuration(track.duration),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextTertiary
             )
+
+            IconButton(
+                onClick = onOptionClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         HorizontalDivider(

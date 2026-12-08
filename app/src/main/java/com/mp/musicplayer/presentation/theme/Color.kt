@@ -9,8 +9,8 @@ val SurfaceDark = Color(0xFF1C1C1E)
 val SurfaceElevated = Color(0xFF2C2C2E)
 
 // Brand Accent
-val ActiveCyan = Color(0xFF89CFF0)
-val AppleMusicRed = ActiveCyan
+val AccentColor = Color(0xFF89CFF0)
+val ActiveCyan = AccentColor
 
 // Text Colors
 val TextPrimary = Color(0xFFFFFFFF)

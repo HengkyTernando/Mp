@@ -68,6 +68,7 @@ import com.mp.musicplayer.presentation.theme.TextPrimary
 import com.mp.musicplayer.presentation.theme.TextSecondary
 import com.mp.musicplayer.presentation.theme.TextTertiary
 import org.koin.androidx.compose.koinViewModel
+import com.mp.musicplayer.presentation.components.SwipeBackContainer
 import org.koin.core.parameter.parametersOf
 
 @Composable
@@ -82,12 +83,16 @@ fun MixDetailScreen(
     var showAddMusicDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    Column(
+    SwipeBackContainer(
+        onBackClick = onBackClick,
         modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundBlack)
-            .statusBarsPadding()
-    ) {
+    ) { triggerBack ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BackgroundBlack)
+                .statusBarsPadding()
+        ) {
         // Top Bar
         Row(
             modifier = Modifier
@@ -96,7 +101,7 @@ fun MixDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onBackClick) {
+            IconButton(onClick = triggerBack) {
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
                     contentDescription = "Back",
@@ -187,7 +192,8 @@ fun MixDetailScreen(
                     } else {
                         items(
                             items = state.mixTracks,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "track" }
                         ) { track ->
                             MixTrackRowItem(
                                 track = track,
@@ -252,6 +258,7 @@ fun MixDetailScreen(
             }
         }
     }
+}
 }
 
 @Composable

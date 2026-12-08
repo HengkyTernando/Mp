@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
@@ -118,7 +119,8 @@ fun SearchScreen(
             ) {
                 items(
                     items = results,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "track" }
                 ) { track ->
                     SearchTrackItem(
                         track = track,
@@ -196,7 +198,8 @@ private fun SearchInputField(
 @Composable
 private fun SearchTrackItem(
     track: Track,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onOptionClick: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -206,7 +209,7 @@ private fun SearchTrackItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -268,6 +271,18 @@ private fun SearchTrackItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = TextTertiary
             )
+
+            IconButton(
+                onClick = onOptionClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         HorizontalDivider(

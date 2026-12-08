@@ -14,7 +14,9 @@ data class NowPlayingUiState(
     val isFavorite: Boolean = false,
     val lyrics: List<LyricLine> = emptyList(),
     val activeLyricIndex: Int = -1,
-    val audioSpec: String? = null
+    val audioSpec: String? = null,
+    val isFetchingLyrics: Boolean = false,
+    val lyricsError: String? = null
 ) {
     val progress: Float
         get() = if (durationMs > 0L) {

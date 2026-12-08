@@ -1,11 +1,10 @@
 package com.mp.musicplayer.data.local.lyrics
 
 import com.mp.musicplayer.domain.model.LyricLine
-import java.io.File
 import java.util.regex.Pattern
 
 /**
- * Offline .lrc parser for synchronized lyrics format.
+ * Offline .lrc and plain/embedded lyrics parser.
  */
 object LrcParser {
     // Matches timestamp format: [mm:ss.xx], [mm:ss.xxx], or [mm:ss:xx]
@@ -52,15 +51,18 @@ object LrcParser {
         return lyricLines.sortedBy { it.timestampMs }
     }
 
-    fun parseFile(file: File?): List<LyricLine> {
-        return try {
-            if (file != null && file.exists() && file.isFile && file.canRead()) {
-                parse(file.readText())
-            } else {
-                emptyList()
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
+    /**
+     * Parses synced .lrc timestamps if present; otherwise falls back to unsynced lyric lines
+     * with [LyricLine.timestampMs] = -1L (for embedded ID3 USLT or plain text lyrics).
+     */
+    fun parseFlexible(content: String?): List<LyricLine> {
+        if (content.isNullOrBlank()) return emptyList()
+        val synced = parse(content)
+        if (synced.isNotEmpty()) return synced
+
+        return content.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { LyricLine(timestampMs = -1L, text = it) }
     }
 }

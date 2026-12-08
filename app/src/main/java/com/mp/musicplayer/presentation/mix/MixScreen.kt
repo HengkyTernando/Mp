@@ -183,7 +183,8 @@ fun MixScreen(
                     ) {
                         items(
                             items = state.playlists,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "playlist" }
                         ) { playlist ->
                             MixAlbumGridItem(
                                 playlist = playlist,

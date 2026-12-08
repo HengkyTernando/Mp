@@ -11,9 +11,12 @@ val databaseModule = module {
             androidContext(),
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
     }
 
     single { get<AppDatabase>().playlistDao() }
     single { get<AppDatabase>().favoriteDao() }
+    single { get<AppDatabase>().lyricDao() }
 }

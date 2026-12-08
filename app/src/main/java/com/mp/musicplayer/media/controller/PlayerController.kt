@@ -11,6 +11,7 @@ import androidx.media3.session.SessionToken
 import com.mp.musicplayer.domain.model.PlaybackState
 import com.mp.musicplayer.domain.model.RepeatMode
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.domain.repository.PlaybackController
 import com.mp.musicplayer.media.service.PlaybackService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Wrapper around Media3 [MediaController] connected to [PlaybackService].
@@ -34,12 +37,12 @@ import kotlinx.coroutines.launch
  */
 class PlayerController(
     private val context: Context
-) {
+) : PlaybackController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _playbackState = MutableStateFlow(PlaybackState())
-    val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+    override val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
 
     val currentTrack: StateFlow<Track?> = playbackState
         .map { it.currentTrack }
@@ -64,6 +67,7 @@ class PlayerController(
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private var mediaController: MediaController? = null
+    private val controllerMutex = Mutex()
     private var positionPollingJob: Job? = null
     private var currentQueue: List<Track> = emptyList()
 
@@ -96,10 +100,10 @@ class PlayerController(
         }
     }
 
-    fun playTracks(
+    override fun playTracks(
         tracks: List<Track>,
-        startIndex: Int = 0,
-        shuffle: Boolean = false
+        startIndex: Int,
+        shuffle: Boolean
     ) {
         if (tracks.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
@@ -117,15 +121,15 @@ class PlayerController(
         }
     }
 
-    fun playTrack(
+    override fun playTrack(
         track: Track,
-        queue: List<Track> = listOf(track)
+        queue: List<Track>
     ) {
         val index = queue.indexOfFirst { it.id == track.id }.takeIf { it >= 0 } ?: 0
         playTracks(tracks = queue, startIndex = index)
     }
 
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         scope.launch {
             val controller = ensureController() ?: return@launch
             if (controller.isPlaying) {
@@ -140,21 +144,21 @@ class PlayerController(
         }
     }
 
-    fun play() {
+    override fun play() {
         scope.launch {
             ensureController()?.play()
             syncPlaybackState()
         }
     }
 
-    fun pause() {
+    override fun pause() {
         scope.launch {
             ensureController()?.pause()
             syncPlaybackState()
         }
     }
 
-    fun skipToNext() {
+    override fun skipToNext() {
         scope.launch {
             val controller = ensureController() ?: return@launch
             if (controller.hasNextMediaItem()) {
@@ -164,7 +168,7 @@ class PlayerController(
         }
     }
 
-    fun skipToPrevious() {
+    override fun skipToPrevious() {
         scope.launch {
             val controller = ensureController() ?: return@launch
             if (controller.currentPosition > RESTART_THRESHOLD_MS) {
@@ -178,7 +182,7 @@ class PlayerController(
         }
     }
 
-    fun seekTo(positionMs: Long) {
+    override fun seekTo(positionMs: Long) {
         scope.launch {
             val controller = ensureController() ?: return@launch
             val duration = controller.duration.takeIf { it > 0L } ?: _playbackState.value.durationMs
@@ -188,7 +192,7 @@ class PlayerController(
         }
     }
 
-    fun toggleShuffle() {
+    override fun toggleShuffle() {
         scope.launch {
             val controller = ensureController() ?: return@launch
             controller.shuffleModeEnabled = !controller.shuffleModeEnabled
@@ -196,7 +200,7 @@ class PlayerController(
         }
     }
 
-    fun cycleRepeatMode() {
+    override fun cycleRepeatMode() {
         scope.launch {
             val controller = ensureController() ?: return@launch
             controller.repeatMode = when (controller.repeatMode) {
@@ -208,7 +212,7 @@ class PlayerController(
         }
     }
 
-    fun release() {
+    override fun release() {
         stopPositionPolling()
         mediaController?.removeListener(playerListener)
         mediaController?.release()
@@ -218,23 +222,27 @@ class PlayerController(
     private suspend fun ensureController(): MediaController? {
         mediaController?.let { return it }
 
-        return try {
-            val sessionToken = SessionToken(
-                context,
-                ComponentName(context, PlaybackService::class.java)
-            )
-            val controller = MediaController.Builder(context, sessionToken)
-                .buildAsync()
-                .await()
-            controller.addListener(playerListener)
-            mediaController = controller
-            syncPlaybackState()
-            if (controller.isPlaying) {
-                startPositionPolling()
+        return controllerMutex.withLock {
+            mediaController?.let { return@withLock it }
+
+            try {
+                val sessionToken = SessionToken(
+                    context,
+                    ComponentName(context, PlaybackService::class.java)
+                )
+                val controller = MediaController.Builder(context, sessionToken)
+                    .buildAsync()
+                    .await()
+                controller.addListener(playerListener)
+                mediaController = controller
+                syncPlaybackState()
+                if (controller.isPlaying) {
+                    startPositionPolling()
+                }
+                controller
+            } catch (_: Exception) {
+                null
             }
-            controller
-        } catch (_: Exception) {
-            null
         }
     }
 

@@ -59,7 +59,7 @@ fun BrowseScreen(
             .statusBarsPadding()
     ) {
         Text(
-            text = "Library",
+            text = "Browse",
             style = MaterialTheme.typography.headlineLarge,
             color = TextPrimary,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
@@ -122,7 +122,8 @@ fun BrowseScreen(
                 ) {
                     items(
                         items = state.albums,
-                        key = { it.id }
+                        key = { it.id },
+                        contentType = { "album" }
                     ) { album ->
                         AlbumGridItem(
                             album = album,

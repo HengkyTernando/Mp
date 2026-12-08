@@ -1,8 +1,11 @@
 package com.mp.musicplayer.domain.model
 
+import androidx.compose.runtime.Immutable
+
 /**
  * Domain model representing a local audio track scanned from device storage.
  */
+@Immutable
 data class Track(
     val id: Long,
     val title: String,

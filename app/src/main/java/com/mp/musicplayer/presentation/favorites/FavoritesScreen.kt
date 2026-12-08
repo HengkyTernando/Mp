@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.presentation.components.SwipeBackContainer
 import com.mp.musicplayer.presentation.components.formatTrackDuration
 import com.mp.musicplayer.presentation.theme.ActiveCyan
 import com.mp.musicplayer.presentation.theme.BackgroundBlack
@@ -52,78 +56,100 @@ import org.koin.androidx.compose.koinViewModel
 fun FavoritesScreen(
     onTrackClick: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
+    onBackClick: () -> Unit = {},
     viewModel: FavoritesViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Column(
+    SwipeBackContainer(
+        onBackClick = onBackClick,
         modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundBlack)
-            .statusBarsPadding()
-    ) {
-        Text(
-            text = "Favorites",
-            style = MaterialTheme.typography.headlineLarge,
-            color = TextPrimary,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        )
-
-        when (val state = uiState) {
-            FavoritesUiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = ActiveCyan)
+    ) { triggerBack ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BackgroundBlack)
+                .statusBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = triggerBack) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = "Back",
+                        tint = ActiveCyan,
+                        modifier = Modifier.size(34.dp)
+                    )
                 }
+
+                Text(
+                    text = "Favorites",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = TextPrimary
+                )
             }
 
-            FavoritesUiState.Empty -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.Favorite,
-                            contentDescription = null,
-                            tint = TextTertiary,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Belum Ada Lagu Favorit",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Tandai lagu favorit Anda dengan menekan ikon hati pada pemutar lagu.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
+            when (val state = uiState) {
+                FavoritesUiState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = ActiveCyan)
                     }
                 }
-            }
 
-            is FavoritesUiState.Success -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 176.dp)
-                ) {
-                    items(
-                        items = state.tracks,
-                        key = { it.id }
-                    ) { track ->
-                        FavoriteTrackItem(
-                            track = track,
-                            onClick = { onTrackClick(track, state.tracks) }
-                        )
+                FavoritesUiState.Empty -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.Favorite,
+                                contentDescription = null,
+                                tint = TextTertiary,
+                                modifier = Modifier.size(56.dp)
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Belum Ada Lagu Favorit",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tandai lagu favorit Anda dengan menekan ikon bintang pada pemutar lagu.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                is FavoritesUiState.Success -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 176.dp)
+                    ) {
+                        items(
+                            items = state.tracks,
+                            key = { it.id },
+                            contentType = { "track" }
+                        ) { track ->
+                            FavoriteTrackItem(
+                                track = track,
+                                onClick = { onTrackClick(track, state.tracks) }
+                            )
+                        }
                     }
                 }
             }
@@ -135,6 +161,7 @@ fun FavoritesScreen(
 private fun FavoriteTrackItem(
     track: Track,
     onClick: () -> Unit,
+    onOptionClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -145,7 +172,7 @@ private fun FavoriteTrackItem(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val shape = RoundedCornerShape(8.dp)
@@ -191,13 +218,25 @@ private fun FavoriteTrackItem(
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Text(
                 text = formatTrackDuration(track.duration),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextTertiary
             )
+
+            IconButton(
+                onClick = onOptionClick,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
 
         HorizontalDivider(
