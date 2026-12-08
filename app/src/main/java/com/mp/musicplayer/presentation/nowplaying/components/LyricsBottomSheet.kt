@@ -2,6 +2,7 @@ package com.mp.musicplayer.presentation.nowplaying.components
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,7 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +86,7 @@ fun SyncedLyricsSheet(
     modifier: Modifier = Modifier,
     albumArtUri: String? = null,
     isFavorite: Boolean = false,
+    blurEnabled: Boolean = true,
     onToggleFavorite: (() -> Unit)? = null,
     onAddToPlaylist: (() -> Unit)? = null,
     onShowOptions: (() -> Unit)? = null
@@ -390,25 +392,24 @@ fun SyncedLyricsSheet(
                         }
                     }
 
-                    val activeLineId = lyrics.getOrNull(activeLyricIndex)?.id
-
                     Box(modifier = Modifier.fillMaxSize()) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 24.dp, bottom = 220.dp)
                         ) {
-                            items(
+                            itemsIndexed(
                                 items = lyrics,
-                                key = { it.id },
-                                contentType = { "lyric_line" }
-                            ) { lyricLine ->
+                                key = { _, lyricLine -> lyricLine.id },
+                                contentType = { _, _ -> "lyric_line" }
+                            ) { index, lyricLine ->
                                 val isSynced = lyricLine.timestampMs >= 0L
-                                val isActive = isSynced && lyricLine.id == activeLineId
                                 LyricLineRow(
                                     lyricLine = lyricLine,
+                                    lineIndex = index,
+                                    currentLineIndex = activeLyricIndex,
                                     isSynced = isSynced,
-                                    isActive = isActive,
+                                    blurEnabled = blurEnabled,
                                     onSeekTo = onSeekTo
                                 )
                             }
@@ -461,51 +462,53 @@ fun SyncedLyricsSheet(
 }
 
 /**
- * Lyrics Line Row matching screenshot typography:
- * - Active Line: Large 30sp Bold white with subtle ambient text glow shadow.
- * - Inactive Line: 26sp Bold dimmed white (alpha 0.28) with soft blur depth-of-field.
- * - Left aligned with generous vertical padding.
+ * Lyrics Line Row matching Apple Music shallow depth-of-field focus:
+ * - Uniform 26sp font size across all lines (no layout shifts!).
+ * - Active Line: Sharp (blur = 0), fully opaque (alpha = 1.0) with subtle ambient text glow shadow.
+ * - Distant Lines: Gradually blurs and dims based on signed distance (past lines fade faster).
+ * - Pre-roll state: alpha = 0.6, blur = 0 for all lines.
+ * - Unsynced lyrics: alpha = 1.0, blur = 0 for all lines.
+ * - Smooth 400ms FastOutSlowInEasing transitions.
  */
 @Composable
 private fun LyricLineRow(
     lyricLine: LyricLine,
+    lineIndex: Int,
+    currentLineIndex: Int,
     isSynced: Boolean,
-    isActive: Boolean,
+    blurEnabled: Boolean = true,
+    fontSizeSp: Float = 26f,
     onSeekTo: (Long) -> Unit
 ) {
-    val targetFontSize = when {
-        !isSynced -> 22f
-        isActive -> 30f
-        else -> 26f
-    }
-    val targetAlpha = when {
-        !isSynced -> 0.85f
-        isActive -> 1.0f
-        else -> 0.28f
-    }
-    val targetBlur = when {
-        !isSynced -> 0f
-        isActive -> 0f
-        else -> 1.5f
+    val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    val focusState = remember(lineIndex, currentLineIndex, isSynced, blurEnabled, supportsHardwareBlur) {
+        AppleMusicLyricsFocusHelper.calculateFocusState(
+            lineIndex = lineIndex,
+            currentLineIndex = currentLineIndex,
+            isSynced = isSynced,
+            blurEnabled = blurEnabled,
+            isPlatformBlurSupported = supportsHardwareBlur
+        )
     }
 
-    val animatedFontSize by animateFloatAsState(
-        targetValue = targetFontSize,
-        animationSpec = tween(durationMillis = 250),
-        label = "LyricFontSize"
-    )
+    val targetBlurDp = focusState.blurEm * fontSizeSp
+    val targetAlpha = focusState.alpha
+
     val animatedAlpha by animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
         label = "LyricAlpha"
     )
-    val animatedBlur by animateFloatAsState(
-        targetValue = targetBlur,
-        animationSpec = tween(durationMillis = 250),
+    val animatedBlurDp by animateFloatAsState(
+        targetValue = targetBlurDp,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
         label = "LyricBlur"
     )
 
-    val textShadow = if (isActive) {
+    val isActive = isSynced && currentLineIndex >= 0 && lineIndex == currentLineIndex
+
+    val textShadow = if (isActive && animatedAlpha > 0.8f) {
         Shadow(
             color = Color.White.copy(alpha = 0.55f),
             offset = Offset(0f, 0f),
@@ -515,9 +518,8 @@ private fun LyricLineRow(
         null
     }
 
-    val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val modifierWithBlur = if (supportsHardwareBlur && animatedBlur > 0.1f) {
-        Modifier.blur(animatedBlur.dp)
+    val modifierWithBlur = if (supportsHardwareBlur && animatedBlurDp > 0.1f) {
+        Modifier.blur(animatedBlurDp.dp)
     } else {
         Modifier
     }
@@ -534,13 +536,14 @@ private fun LyricLineRow(
         Text(
             text = lyricLine.text.ifBlank { "•••" },
             style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = animatedFontSize.sp,
+                fontSize = fontSizeSp.sp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = (animatedFontSize * 1.32f).sp,
+                lineHeight = (fontSizeSp * 1.35f).sp,
                 shadow = textShadow,
                 textAlign = TextAlign.Start
             ),
             color = Color.White.copy(alpha = animatedAlpha),
+            overflow = TextOverflow.Visible,
             modifier = Modifier.fillMaxWidth()
         )
     }

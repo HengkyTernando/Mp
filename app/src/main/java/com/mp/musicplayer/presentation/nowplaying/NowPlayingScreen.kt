@@ -1,7 +1,12 @@
 package com.mp.musicplayer.presentation.nowplaying
 
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothHeadset
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -10,10 +15,18 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -50,9 +63,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mp.musicplayer.domain.model.LyricLine
 import com.mp.musicplayer.domain.model.PlaybackProgress
+import com.mp.musicplayer.domain.model.formatArtists
 import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.nowplaying.components.AddToPlaylistBottomSheet
-import com.mp.musicplayer.presentation.nowplaying.components.AudioOutputSelectionDialog
+import com.mp.musicplayer.presentation.nowplaying.components.AudioOutputBottomSheet
 import com.mp.musicplayer.presentation.nowplaying.components.BottomGlassPanel
 import com.mp.musicplayer.presentation.nowplaying.components.NowPlayingArtwork
 import com.mp.musicplayer.presentation.nowplaying.components.NowPlayingDragHandle
@@ -62,7 +76,9 @@ import com.mp.musicplayer.presentation.nowplaying.components.PlaybackProgressSec
 import com.mp.musicplayer.presentation.nowplaying.components.SyncedLyricsSheet
 import com.mp.musicplayer.presentation.nowplaying.components.TrackInfoRow
 import com.mp.musicplayer.presentation.nowplaying.components.VolumeControlRow
+import com.mp.musicplayer.presentation.nowplaying.components.openSystemMediaOutputPanel
 import com.mp.musicplayer.presentation.nowplaying.components.resolveOutputDevices
+import com.mp.musicplayer.presentation.nowplaying.components.switchAudioOutputRoute
 import com.mp.musicplayer.presentation.theme.BackgroundBlack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -105,8 +121,16 @@ fun NowPlayingScreen(
     var showAddToPlaylistSheet by remember { mutableStateOf(false) }
     var showOptionsMenuSheet by remember { mutableStateOf(false) }
     var showAudioOutputDialog by remember { mutableStateOf(false) }
+    var userSelectedDevice by remember { mutableStateOf<String?>(null) }
     var outputDevices by remember { mutableStateOf(listOf("Phone Speaker")) }
-    val activeDeviceName = outputDevices.firstOrNull() ?: "Phone Speaker"
+
+    val activeDeviceName = remember(userSelectedDevice, outputDevices) {
+        if (userSelectedDevice != null && userSelectedDevice in outputDevices) {
+            userSelectedDevice!!
+        } else {
+            outputDevices.firstOrNull() ?: "Phone Speaker"
+        }
+    }
 
     val lyricsPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -116,29 +140,57 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(audioManager) {
+    LaunchedEffect(audioManager, showAudioOutputDialog) {
         outputDevices = withContext(Dispatchers.IO) {
             resolveOutputDevices(audioManager)
         }
     }
 
-    DisposableEffect(audioManager) {
-        val deviceCallback = object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    outputDevices = resolveOutputDevices(audioManager)
-                }
-            }
-
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                coroutineScope.launch(Dispatchers.IO) {
-                    outputDevices = resolveOutputDevices(audioManager)
+    DisposableEffect(context, audioManager) {
+        val updateDevices = {
+            coroutineScope.launch(Dispatchers.IO) {
+                val updated = resolveOutputDevices(audioManager)
+                withContext(Dispatchers.Main) {
+                    outputDevices = updated
                 }
             }
         }
+
+        val deviceCallback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                updateDevices()
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                updateDevices()
+            }
+        }
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                updateDevices()
+            }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            addAction(Intent.ACTION_HEADSET_PLUG)
+        }
+
         audioManager.registerAudioDeviceCallback(deviceCallback, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            context.registerReceiver(receiver, filter)
+        }
+
         onDispose {
             audioManager.unregisterAudioDeviceCallback(deviceCallback)
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 
@@ -195,7 +247,6 @@ fun NowPlayingScreen(
 
             PlaybackProgressSection(
                 progressFlow = progressFlow,
-                audioSpec = uiState.audioSpec,
                 onSeekTo = onSeekTo
             )
 
@@ -235,7 +286,7 @@ fun NowPlayingScreen(
                 lyrics = uiState.lyrics,
                 activeLyricIndexFlow = activeLyricIndexFlow,
                 trackTitle = track?.title ?: "",
-                trackArtist = track?.artist ?: "",
+                trackArtist = track?.artist.formatArtists("Unknown Artist"),
                 albumArtUri = track?.albumArtUri,
                 isFavorite = uiState.isFavorite,
                 isFetchingLyrics = uiState.isFetchingLyrics,
@@ -283,17 +334,15 @@ fun NowPlayingScreen(
         }
 
         if (showAudioOutputDialog) {
-            AudioOutputSelectionDialog(
+            AudioOutputBottomSheet(
                 devices = outputDevices,
                 currentDevice = activeDeviceName,
+                onSelectDevice = { selectedDevice: String ->
+                    userSelectedDevice = selectedDevice
+                    switchAudioOutputRoute(context, audioManager, selectedDevice)
+                },
                 onOpenSystemOutputSettings = {
-                    showAudioOutputDialog = false
-                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        Intent(Settings.Panel.ACTION_VOLUME)
-                    } else {
-                        Intent(Settings.ACTION_SOUND_SETTINGS)
-                    }
-                    runCatching { context.startActivity(intent) }
+                    openSystemMediaOutputPanel(context)
                 },
                 onDismiss = { showAudioOutputDialog = false }
             )
@@ -377,18 +426,41 @@ private fun CurrentLyricLinePreview(
         }
     }
 
-    Text(
-        text = currentLyricText,
-        style = MaterialTheme.typography.titleMedium.copy(
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp
-        ),
-        color = Color.White,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    AnimatedContent(
+        targetState = currentLyricText,
+        transitionSpec = {
+            (slideInVertically(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { height -> height / 2 }
+            ) + fadeIn(animationSpec = tween(220)))
+                .togetherWith(
+                    slideOutVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        targetOffsetY = { height -> -height / 2 }
+                    ) + fadeOut(animationSpec = tween(180))
+                )
+        },
+        label = "LyricPreviewTextAnimation",
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(top = 8.dp, bottom = 12.dp)
-    )
+    ) { lyricText ->
+        Text(
+            text = lyricText,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                shadow = Shadow(
+                    color = Color.White.copy(alpha = 0.40f),
+                    offset = Offset(0f, 0f),
+                    blurRadius = 12f
+                )
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

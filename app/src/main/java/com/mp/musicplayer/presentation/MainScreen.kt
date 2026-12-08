@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,6 +49,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -177,6 +180,7 @@ fun MainScreen(
     ) {
         val navHostBaseModifier = Modifier
             .fillMaxSize()
+            .background(BackgroundBlack)
             .graphicsLayer {
                 if (showOverlay) {
                     val totalProgress = (dragOffsetY / screenHeightPx).coerceIn(0f, 1f)
@@ -197,6 +201,57 @@ fun MainScreen(
         } else {
             navHostBaseModifier
         }
+
+        val previousBackStackEntry = navController.previousBackStackEntry
+
+        val backgroundTabContent: (@Composable () -> Unit)? = if (previousBackStackEntry != null) {
+            {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides previousBackStackEntry,
+                    LocalLifecycleOwner provides previousBackStackEntry
+                ) {
+                    when (activeDestination) {
+                        BottomNavDestination.HOME -> {
+                            HomeScreen(
+                                onTrackClick = playFromTrackQueue,
+                                onAlbumClick = remember(navController) {
+                                    { albumId -> navController.navigate(AppRoute.albumDetail(albumId)) }
+                                },
+                                onFavoritesClick = remember(navController) {
+                                    { navController.navigate(AppRoute.FAVORITES) }
+                                },
+                                onTrackOptionClick = onTrackOptionClick
+                            )
+                        }
+                        BottomNavDestination.MIX -> {
+                            MixScreen(
+                                onMixClick = remember(navController) {
+                                    { playlistId -> navController.navigate(AppRoute.playlistDetail(playlistId)) }
+                                }
+                            )
+                        }
+                        BottomNavDestination.LIBRARY -> {
+                            LibraryScreen(
+                                onTrackClick = playFromTrackQueue,
+                                onAlbumClick = remember(navController) {
+                                    { albumId -> navController.navigate(AppRoute.albumDetail(albumId)) }
+                                },
+                                onArtistClick = remember(navController) {
+                                    { artistName -> navController.navigate(AppRoute.artistDetail(artistName)) }
+                                },
+                                onPlaylistClick = remember(navController) {
+                                    { playlistId -> navController.navigate(AppRoute.playlistDetail(playlistId)) }
+                                },
+                                onFavoritesClick = remember(navController) {
+                                    { navController.navigate(AppRoute.FAVORITES) }
+                                },
+                                onTrackOptionClick = onTrackOptionClick
+                            )
+                        }
+                    }
+                }
+            }
+        } else null
 
         // Base navigation host with depth scaling during drag
         NavHost(
@@ -252,6 +307,7 @@ fun MainScreen(
                 FavoritesScreen(
                     onTrackClick = playFromTrackQueue,
                     onBackClick = navigateBack,
+                    backgroundContent = backgroundTabContent,
                     onTrackOptionClick = onTrackOptionClick
                 )
             }
@@ -266,6 +322,7 @@ fun MainScreen(
                 MixDetailScreen(
                     playlistId = playlistId,
                     onBackClick = navigateBack,
+                    backgroundContent = backgroundTabContent,
                     onPlayMix = remember(nowPlayingViewModel) {
                         { tracks, startIndex ->
                             nowPlayingViewModel.playTracks(
@@ -297,6 +354,7 @@ fun MainScreen(
                     albumId = albumId,
                     currentTrackId = nowPlayingState.currentTrack?.id,
                     onBackClick = navigateBack,
+                    backgroundContent = backgroundTabContent,
                     onPlayAlbum = remember(nowPlayingViewModel) {
                         { tracks, startIndex, shuffle ->
                             nowPlayingViewModel.playTracks(
@@ -323,6 +381,7 @@ fun MainScreen(
                     artistName = artistName,
                     currentTrackId = nowPlayingState.currentTrack?.id,
                     onBackClick = navigateBack,
+                    backgroundContent = backgroundTabContent,
                     onPlayArtist = remember(nowPlayingViewModel) {
                         { tracks, startIndex, shuffle ->
                             nowPlayingViewModel.playTracks(
@@ -348,7 +407,7 @@ fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             AnimatedVisibility(
-                visible = activeTrack != null && !showOverlay,
+                visible = false,
                 enter = fadeIn() + slideInVertically { it / 2 },
                 exit = fadeOut() + slideOutVertically { it / 2 }
             ) {

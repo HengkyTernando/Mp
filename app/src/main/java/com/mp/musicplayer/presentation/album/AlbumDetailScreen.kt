@@ -59,6 +59,7 @@ fun AlbumDetailScreen(
     onBackClick: () -> Unit,
     onPlayAlbum: (tracks: List<Track>, startIndex: Int, shuffle: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    backgroundContent: (@Composable () -> Unit)? = null,
     onTrackOptionClick: (Track) -> Unit = {},
     viewModel: AlbumDetailViewModel = koinViewModel(parameters = { parametersOf(albumId) })
 ) {
@@ -67,7 +68,8 @@ fun AlbumDetailScreen(
 
     SwipeBackContainer(
         onBackClick = onBackClick,
-        modifier = modifier
+        modifier = modifier,
+        backgroundContent = backgroundContent
     ) { triggerBack ->
         Box(
             modifier = Modifier

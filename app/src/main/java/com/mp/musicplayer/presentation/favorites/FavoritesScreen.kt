@@ -46,6 +46,7 @@ fun FavoritesScreen(
     onTrackClick: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     onBackClick: () -> Unit = {},
+    backgroundContent: (@Composable () -> Unit)? = null,
     onTrackOptionClick: (Track) -> Unit = {},
     viewModel: FavoritesViewModel = koinViewModel()
 ) {
@@ -53,7 +54,8 @@ fun FavoritesScreen(
 
     SwipeBackContainer(
         onBackClick = onBackClick,
-        modifier = modifier
+        modifier = modifier,
+        backgroundContent = backgroundContent
     ) { triggerBack ->
         Column(
             modifier = Modifier

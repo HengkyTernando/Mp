@@ -1,7 +1,12 @@
 package com.mp.musicplayer.presentation.nowplaying.components
 
+import android.content.Context
+import android.media.AudioManager
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,17 +29,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.Playlist
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.domain.model.formatArtists
 import com.mp.musicplayer.presentation.components.TrackArtworkImage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,7 +192,7 @@ fun SongOptionsMenuSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track.artist,
+                        text = track.artist.formatArtists(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -274,7 +284,7 @@ fun NowPlayingOptionsMenuSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track?.artist ?: "Unknown Artist",
+                        text = track?.artist.formatArtists("Unknown Artist"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -346,55 +356,144 @@ private fun OptionSheetRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AudioOutputSelectionDialog(
+fun AudioOutputBottomSheet(
     devices: List<String>,
     currentDevice: String,
+    onSelectDevice: (String) -> Unit,
     onOpenSystemOutputSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.40f))
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        ) {
             Text(
-                text = "Audio Output Devices",
-                style = MaterialTheme.typography.titleLarge,
+                text = "Audio output",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = MaterialTheme.colorScheme.onSurface
             )
-        },
-        text = {
-            Column {
-                devices.forEach { device ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            devices.forEach { device ->
+                val isSelected = device == currentDevice
+                val isHeadphones = device.contains("TOZO", ignoreCase = true) ||
+                    device.contains("Headset", ignoreCase = true) ||
+                    device.contains("Headphones", ignoreCase = true) ||
+                    device.contains("AirPods", ignoreCase = true) ||
+                    device.contains("Earbuds", ignoreCase = true) ||
+                    device.contains("Bluetooth", ignoreCase = true)
+
+                val iconRes = if (isHeadphones) {
+                    R.drawable.ic_headphones
+                } else {
+                    R.drawable.ic_headphones
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            onSelectDevice(device)
+                        }
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp)
+                    )
+
+                    Spacer(modifier = Modifier.width(16.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = device,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontWeight = if (device == currentDevice) FontWeight.Bold else FontWeight.Normal
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 16.sp
                             ),
-                            color = if (device == currentDevice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Playing here",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (isSelected) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onOpenSystemOutputSettings) {
-                Text("System Settings", color = MaterialTheme.colorScheme.primary)
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onOpenSystemOutputSettings) {
+                    Text(
+                        text = "System Switcher",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp)
-    )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val context = LocalContext.current
+            val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+            VolumeControlRow(audioManager = audioManager)
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
 }

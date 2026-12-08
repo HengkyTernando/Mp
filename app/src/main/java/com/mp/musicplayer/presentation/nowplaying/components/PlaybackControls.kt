@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +48,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mp.musicplayer.R
 import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.RepeatMode
+import com.mp.musicplayer.media.service.PlaybackService
 import com.mp.musicplayer.presentation.components.formatTrackDuration
 import com.mp.musicplayer.presentation.theme.ActiveCyan
 import com.mp.musicplayer.presentation.theme.GlassBorder
@@ -58,7 +61,6 @@ import kotlin.math.roundToInt
 @Composable
 fun PlaybackProgressSection(
     progressFlow: StateFlow<PlaybackProgress>,
-    audioSpec: String?,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -93,14 +95,23 @@ fun PlaybackProgressSection(
             },
             thumb = { },
             track = { sliderState ->
-                SliderDefaults.Track(
-                    sliderState = sliderState,
-                    modifier = Modifier.height(4.dp),
-                    colors = SliderDefaults.colors(
-                        activeTrackColor = TextPrimary,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.20f)
+                val fraction = (sliderState.value - sliderState.valueRange.start) /
+                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction = fraction.coerceIn(0f, 1f))
+                            .clip(CircleShape)
+                            .background(Color.White)
                     )
-                )
+                }
             },
             modifier = Modifier.fillMaxWidth()
         )
@@ -117,15 +128,6 @@ fun PlaybackProgressSection(
                     fontWeight = FontWeight.Medium
                 ),
                 color = Color.White.copy(alpha = 0.75f)
-            )
-
-            Text(
-                text = audioSpec.orEmpty(),
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal
-                ),
-                color = Color.White.copy(alpha = 0.50f)
             )
 
             Text(
@@ -268,14 +270,23 @@ fun VolumeControlRow(
             },
             thumb = { },
             track = { sliderState ->
-                SliderDefaults.Track(
-                    sliderState = sliderState,
-                    modifier = Modifier.height(3.dp),
-                    colors = SliderDefaults.colors(
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.20f)
+                val fraction = (sliderState.value - sliderState.valueRange.start) /
+                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction = fraction.coerceIn(0f, 1f))
+                            .clip(CircleShape)
+                            .background(Color.White)
                     )
-                )
+                }
             },
             modifier = Modifier.weight(1f)
         )
@@ -349,34 +360,144 @@ fun BottomGlassPanel(
 
 fun resolveOutputDevices(audioManager: AudioManager): List<String> {
     val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-    val prioritized = mutableListOf<String>()
+
+    fun isBluetooth(type: Int): Boolean {
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER) return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (type == AudioDeviceInfo.TYPE_BLE_BROADCAST) return true
+        }
+        return false
+    }
+
+    fun isWiredOrUsb(type: Int): Boolean {
+        return type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+            type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+            type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+            type == AudioDeviceInfo.TYPE_USB_ACCESSORY
+    }
 
     fun deviceLabel(device: AudioDeviceInfo): String? {
         val product = device.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        return when (device.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> product ?: "Bluetooth Audio"
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_BLE_BROADCAST -> product ?: "Bluetooth LE Audio"
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> product ?: "Wired Headset"
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE -> product ?: "USB Audio"
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone Speaker"
-            else -> null
+        return when {
+            isBluetooth(device.type) -> product ?: "Bluetooth Headset"
+            isWiredOrUsb(device.type) -> product ?: "Wired Headphones"
+            device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone Speaker"
+            else -> product
         }
     }
 
-    val external = outputs.filter {
-        it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER &&
-            it.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-    }.mapNotNull(::deviceLabel)
-    prioritized.addAll(external)
+    fun audioPriorityScore(name: String): Int {
+        val lower = name.lowercase()
+        return when {
+            lower.contains("tozo") || lower.contains("aerosound") || lower.contains("buds") ||
+                lower.contains("headset") || lower.contains("headphones") || lower.contains("airpods") ||
+                lower.contains("earbuds") -> 100
+            lower == "phone speaker" -> 10
+            name.matches(Regex("^[A-Za-z]?\\d+.*$")) -> 1
+            else -> 50
+        }
+    }
 
-    val speaker = outputs.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    // Tier 1: Connected Bluetooth devices (TOZO AeroSound3, Earbuds, Headphones)
+    val bluetoothDevices = outputs.filter { isBluetooth(it.type) }
         .mapNotNull(::deviceLabel)
-    prioritized.addAll(speaker)
+        .sortedByDescending(::audioPriorityScore)
+
+    // Tier 2: Connected Wired or USB Headsets
+    val wiredDevices = outputs.filter { isWiredOrUsb(it.type) }
+        .mapNotNull(::deviceLabel)
+        .sortedByDescending(::audioPriorityScore)
+
+    // Tier 3: Built-in Phone Speaker
+    val speakerDevices = outputs.filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        .mapNotNull(::deviceLabel)
+
+    // Tier 4: Other secondary outputs (HDMI, DisplayPort monitors, etc.)
+    val otherDevices = outputs.filter {
+        it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER &&
+            it.type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE &&
+            !isBluetooth(it.type) &&
+            !isWiredOrUsb(it.type)
+    }.mapNotNull(::deviceLabel)
+        .sortedByDescending(::audioPriorityScore)
+
+    val prioritized = mutableListOf<String>()
+    prioritized.addAll(bluetoothDevices)
+    prioritized.addAll(wiredDevices)
+    prioritized.addAll(speakerDevices)
+    prioritized.addAll(otherDevices)
 
     return prioritized.distinct().ifEmpty { listOf("Phone Speaker") }
+}
+
+fun switchAudioOutputRoute(context: Context, audioManager: AudioManager, targetDeviceName: String) {
+    val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+
+    val targetDevice = devices.firstOrNull { device ->
+        val product = device.productName?.toString()?.trim().orEmpty()
+        when {
+            targetDeviceName.contains("Speaker", ignoreCase = true) ||
+                targetDeviceName.contains("Phone", ignoreCase = true) -> {
+                device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }
+            product.isNotEmpty() -> {
+                product.contains(targetDeviceName, ignoreCase = true) ||
+                    targetDeviceName.contains(product, ignoreCase = true)
+            }
+            else -> false
+        }
+    } ?: devices.firstOrNull {
+        (targetDeviceName.contains("Speaker", ignoreCase = true) || targetDeviceName.contains("Phone", ignoreCase = true)) &&
+            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    }
+
+    android.util.Log.d("AudioRoute", "switchAudioOutputRoute requested target = $targetDeviceName, resolved targetDevice = ${targetDevice?.productName} (type=${targetDevice?.type})")
+
+    // 1. Direct ExoPlayer AudioTrack hardware device binding
+    PlaybackService.setPreferredAudioDevice(targetDevice)
+
+    // 2. AudioManager system communication device routing
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (targetDevice != null) {
+            val setCommSuccess = audioManager.setCommunicationDevice(targetDevice)
+            android.util.Log.d("AudioRoute", "audioManager.setCommunicationDevice = $setCommSuccess")
+        } else {
+            audioManager.clearCommunicationDevice()
+            android.util.Log.d("AudioRoute", "audioManager.clearCommunicationDevice()")
+        }
+    } else {
+        @Suppress("DEPRECATION")
+        if (targetDeviceName.contains("Speaker", ignoreCase = true) || targetDeviceName.contains("Phone", ignoreCase = true)) {
+            audioManager.isSpeakerphoneOn = true
+        } else {
+            audioManager.isSpeakerphoneOn = false
+        }
+    }
+}
+
+fun openSystemMediaOutputPanel(context: Context) {
+    val mediaOutputIntent = Intent("com.android.settings.panel.action.MEDIA_OUTPUT").apply {
+        putExtra("com.android.settings.panel.extra.PACKAGE_NAME", context.packageName)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val soundSettingsIntent = Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    runCatching { context.startActivity(mediaOutputIntent) }
+        .onFailure {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val volumePanelIntent = Intent(android.provider.Settings.Panel.ACTION_VOLUME).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(volumePanelIntent) }
+                    .onFailure { runCatching { context.startActivity(soundSettingsIntent) } }
+            } else {
+                runCatching { context.startActivity(soundSettingsIntent) }
+            }
+        }
 }

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mp.musicplayer.R
+import com.mp.musicplayer.domain.model.formattedArtist
 import com.mp.musicplayer.domain.model.PlaybackProgress
 import com.mp.musicplayer.domain.model.Track
 import dev.chrisbanes.haze.HazeState
@@ -93,7 +94,7 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track.artist,
+                        text = track.formattedArtist,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

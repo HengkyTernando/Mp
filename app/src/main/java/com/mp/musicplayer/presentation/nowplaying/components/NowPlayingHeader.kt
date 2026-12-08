@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mp.musicplayer.R
+import com.mp.musicplayer.domain.model.formatArtists
 import com.mp.musicplayer.domain.model.Track
 import com.mp.musicplayer.presentation.components.TrackArtworkImage
 import com.mp.musicplayer.presentation.theme.ActiveCyan
@@ -118,7 +119,7 @@ fun TrackInfoRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = track?.artist ?: "Select a song from Library",
+                text = track?.artist.formatArtists("Select a song from Library"),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal

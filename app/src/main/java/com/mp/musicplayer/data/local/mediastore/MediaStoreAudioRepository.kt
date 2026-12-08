@@ -13,6 +13,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.mp.musicplayer.domain.model.Track
+import com.mp.musicplayer.domain.model.formatArtists
 import com.mp.musicplayer.domain.repository.MusicRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -314,7 +315,7 @@ class MediaStoreAudioRepository(
         val title = cursor.getString(cols.title).orEmpty().ifBlank { UNKNOWN_TITLE }
         val artist = cursor.getString(cols.artist)
             ?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }
-            ?: UNKNOWN_ARTIST
+            .formatArtists(UNKNOWN_ARTIST)
         val album = cursor.getString(cols.album)
             ?.takeIf { it.isNotBlank() && it != MediaStore.UNKNOWN_STRING }
             ?: UNKNOWN_ALBUM

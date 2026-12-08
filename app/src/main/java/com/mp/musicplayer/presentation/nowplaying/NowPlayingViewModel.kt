@@ -126,11 +126,10 @@ class NowPlayingViewModel(
     ) { lyrics, positionMs ->
         calculateActiveLyricIndex(lyrics, positionMs)
     }
-        .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Eagerly,
             initialValue = -1
         )
 

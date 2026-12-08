@@ -1,109 +1,85 @@
-```markdown
-# MP – Offline Music Player 🎵
+# MP - Offline Music Player
 
-A lightweight offline music player for Android built with **Jetpack Compose**.
+Aplikasi pemutar musik lokal berbasis sistem operasi Android yang dibangun menggunakan **Jetpack Compose** dan **Media3 / ExoPlayer**.
 
-## 📱 About
+## Deskripsi Aplikasi
 
-**MP** is a simple Android app that lets you play local music files without an internet connection. The project focuses on a clean UI, simple code, and a small app size.
+**MP** merupakan aplikasi pemutar musik luring (offline) yang dirancang untuk memutar berkas audio lokal di perangkat Android. Aplikasi ini mengutamakan antarmuka pengguna yang bersih, responsif, performa tinggi, serta arsitektur kode berbasis komponen modern.
 
-> Note: Update this section if the repository description or features change.
+## Fitur Utama
 
-## ✨ Features
+- Pemutaran berkas audio lokal (MP3, FLAC, M4A, WAV) menggunakan Jetpack Media3.
+- Antarmuka pemutar musik (Now Playing) dengan dukungan tampilan lirik tersinkronisasi (LRCLIB dan berkas .lrc lokal).
+- Transisi navigasi paralaks interaktif (iOS-style Swipe-to-Dismiss dan Interactive Side Drawer).
+- Manajemen daftar putar (Playlist), daftar favorit, serta pengelompokan berdasarkan Album dan Artis.
+- Pembersihan metadata multi-artis otomatis.
+- Latar belakang dinamis berbasis warna dominan album art dan efek buram (blur) hardware.
 
-- Play music files stored on your device
-- Modern UI built with Jetpack Compose
-- Local database using Room
-- Lightweight and minimal dependencies
+## Teknologi Utama
 
-## 🛠️ Tech Stack
+- **Bahasa Pemrograman:** Kotlin
+- **Kerangka Kerja UI:** Jetpack Compose (Material 3)
+- **Media Engine:** AndroidX Media3 (ExoPlayer, MediaSession)
+- **Injeksi Dependensi:** Koin
+- **Database Lokal:** Room (SQLite)
+- **Asinkron:** Kotlin Coroutines dan Flow
+- **Sistem Pembangun:** Gradle (Kotlin DSL)
 
-- **Language:** Kotlin
-- **UI:** Jetpack Compose
-- **Database:** Room (SQLite)
-- **Build System:** Gradle (Kotlin DSL)
+## Panduan Kompilasi dan Instalasi
 
-## 🚀 Build Instructions
+### Persyaratan Sistem
 
-### Requirements
+- Android Studio (versi stabil terbaru)
+- Java Development Kit (JDK) 17 atau yang lebih baru
+- Android SDK (minimum API level 24)
 
-- Android Studio (latest stable version recommended)
-- JDK 17 or newer
-- Android SDK configured in Android Studio
+### Langkah Kompilasi
 
-### Steps
-
-1. Clone the repository:
+1. Klon repositori ini:
 
 ```bash
 git clone https://github.com/HengkyTernando/Mp.git
 cd Mp
 ```
 
-2. Open the project in Android Studio:
+2. Buka proyek pada Android Studio melalui menu `File` -> `Open` dan pilih direktori `Mp`.
 
-- `File` → `Open`
-- Select the cloned `Mp` folder
-- Wait for Gradle Sync to finish
-
-3. Build a debug APK:
+3. Jalankan Gradle Sync dan bangun berkas APK debug:
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-The APK will be generated at:
+Berkas APK akan dihasilkan pada lokasi:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-4. Build a release APK:
-
-```bash
-./gradlew assembleRelease
-```
-
-Make sure you have configured the signing config in `app/build.gradle.kts` before building a release APK.
-
-5. Install the app on a connected device:
+4. Pemasangan pada perangkat Android:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## 📂 Project Structure
+## Struktur Proyek
 
 ```text
 Mp/
 ├── app/
-│   ├── schemas/          # Room database schemas
 │   ├── src/
-│   │   ├── main/         # Main source code
-│   │   └── test/         # Unit tests
-│   ├── build.gradle.kts
-│   └── proguard-rules.pro
-├── gradle/
+│   │   ├── main/
+│   │   │   ├── java/com/mp/musicplayer/
+│   │   │   │   ├── data/          # Repository dan pemrosesan MediaStore
+│   │   │   │   ├── domain/        # Model domain dan interface repository
+│   │   │   │   ├── media/         # Layanan PlaybackService (Media3)
+│   │   │   │   └── presentation/  # Tampilan Jetpack Compose dan ViewModel
+│   │   └── test/                  # Pengujian unit (Unit Tests)
+│   └── build.gradle.kts
 ├── build.gradle.kts
-├── settings.gradle.kts
-└── mp.png
+└── settings.gradle.kts
 ```
 
-## 📸 Screenshot
+## Kontribusi
 
-Add a screenshot here if available:
-
-```markdown
-![App Screenshot](mp.png)
-```
-
-## 🤝 Contributing
-
-Contributions are welcome. Please open an issue first to discuss major changes before submitting a pull request.
-
-## 📄 License
-
-No license file is currently included in this repository. If you plan to make the project publicly reusable, consider adding an open-source license such as MIT or Apache 2.0.
-```
-
-You can replace the feature list and screenshot section if the actual app has different functionality.
+Pengembangan dan perbaikan kode terbuka untuk publik. Diskusi dapat dilakukan melalui fitur Issues pada repositori ini.

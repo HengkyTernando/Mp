@@ -59,6 +59,7 @@ fun MixDetailScreen(
     onBackClick: () -> Unit,
     onPlayMix: (tracks: List<Track>, startIndex: Int) -> Unit,
     modifier: Modifier = Modifier,
+    backgroundContent: (@Composable () -> Unit)? = null,
     onTrackOptionClick: (Track) -> Unit = {},
     viewModel: MixDetailViewModel = koinViewModel(parameters = { parametersOf(playlistId) })
 ) {
@@ -68,7 +69,8 @@ fun MixDetailScreen(
 
     SwipeBackContainer(
         onBackClick = onBackClick,
-        modifier = modifier
+        modifier = modifier,
+        backgroundContent = backgroundContent
     ) { triggerBack ->
         Column(
             modifier = Modifier
