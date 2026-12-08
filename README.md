@@ -1,5 +1,3 @@
-Here's a simple English `README.md` for **HengkyTernando/Mp**:
-
 ```markdown
 # MP – Offline Music Player 🎵
 
