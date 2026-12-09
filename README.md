@@ -1,68 +1,72 @@
+```markdown
 # MP - Offline Music Player
 
-Aplikasi pemutar musik lokal berbasis sistem operasi Android yang dibangun menggunakan **Jetpack Compose** dan **Media3 / ExoPlayer**.
+An Android-based local music player application built using **Jetpack Compose** and **Media3 / ExoPlayer**.
 
-## Deskripsi Aplikasi
+## Application Description
 
-**MP** merupakan aplikasi pemutar musik luring (offline) yang dirancang untuk memutar berkas audio lokal di perangkat Android. Aplikasi ini mengutamakan antarmuka pengguna yang bersih, responsif, performa tinggi, serta arsitektur kode berbasis komponen modern.
+**MP** is an offline music player application designed to play local audio files on Android devices. This application prioritizes a clean and responsive user interface, high performance, and a modern component-based code architecture.
 
-## Fitur Utama
+## Key Features
 
-- Pemutaran berkas audio lokal (MP3, FLAC, M4A, WAV) menggunakan Jetpack Media3.
-- Antarmuka pemutar musik (Now Playing) dengan dukungan tampilan lirik tersinkronisasi (LRCLIB dan berkas .lrc lokal).
-- Transisi navigasi paralaks interaktif (iOS-style Swipe-to-Dismiss dan Interactive Side Drawer).
-- Manajemen daftar putar (Playlist), daftar favorit, serta pengelompokan berdasarkan Album dan Artis.
-- Pembersihan metadata multi-artis otomatis.
-- Latar belakang dinamis berbasis warna dominan album art dan efek buram (blur) hardware.
+- Local audio file playback (MP3, FLAC, M4A, WAV) using Jetpack Media3.
+- Music player interface (Now Playing) with synchronized lyrics support (LRCLIB and local `.lrc` files).
+- Interactive parallax navigation transitions (iOS-style Swipe-to-Dismiss and Interactive Side Drawer).
+- Playlist management, favorites list, and grouping by Album and Artist.
+- Automatic multi-artist metadata sanitization.
+- Dynamic backgrounds based on dominant album art colors and hardware blur effects.
 
-## Teknologi Utama
+## Core Technologies
 
-- **Bahasa Pemrograman:** Kotlin
-- **Kerangka Kerja UI:** Jetpack Compose (Material 3)
+- **Programming Language:** Kotlin
+- **UI Framework:** Jetpack Compose (Material 3)
 - **Media Engine:** AndroidX Media3 (ExoPlayer, MediaSession)
-- **Injeksi Dependensi:** Koin
-- **Database Lokal:** Room (SQLite)
-- **Asinkron:** Kotlin Coroutines dan Flow
-- **Sistem Pembangun:** Gradle (Kotlin DSL)
+- **Dependency Injection:** Koin
+- **Local Database:** Room (SQLite)
+- **Asynchronous:** Kotlin Coroutines and Flow
+- **Build System:** Gradle (Kotlin DSL)
 
-## Panduan Kompilasi dan Instalasi
+## Build and Installation Guide
 
-### Persyaratan Sistem
+### System Requirements
 
-- Android Studio (versi stabil terbaru)
-- Java Development Kit (JDK) 17 atau yang lebih baru
+- Android Studio (latest stable version)
+- Java Development Kit (JDK) 17 or newer
 - Android SDK (minimum API level 24)
 
-### Langkah Kompilasi
+### Build Steps
 
-1. Klon repositori ini:
+1. Clone this repository:
 
 ```bash
-git clone https://github.com/HengkyTernando/Mp.git
+git clone [https://github.com/HengkyTernando/Mp.git](https://github.com/HengkyTernando/Mp.git)
 cd Mp
+
 ```
 
-2. Buka proyek pada Android Studio melalui menu `File` -> `Open` dan pilih direktori `Mp`.
-
-3. Jalankan Gradle Sync dan bangun berkas APK debug:
+2. Open the project in Android Studio via `File` -> `Open` and select the `Mp` directory.
+3. Run Gradle Sync and build the debug APK file:
 
 ```bash
 ./gradlew assembleDebug
+
 ```
 
-Berkas APK akan dihasilkan pada lokasi:
+The APK file will be generated at the following location:
 
 ```text
 app/build/outputs/apk/debug/app-debug.apk
+
 ```
 
-4. Pemasangan pada perangkat Android:
+4. Install on an Android device:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+
 ```
 
-## Struktur Proyek
+## Project Structure
 
 ```text
 Mp/
@@ -70,16 +74,21 @@ Mp/
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── java/com/mp/musicplayer/
-│   │   │   │   ├── data/          # Repository dan pemrosesan MediaStore
-│   │   │   │   ├── domain/        # Model domain dan interface repository
-│   │   │   │   ├── media/         # Layanan PlaybackService (Media3)
-│   │   │   │   └── presentation/  # Tampilan Jetpack Compose dan ViewModel
-│   │   └── test/                  # Pengujian unit (Unit Tests)
+│   │   │   │   ├── data/          # Repositories and MediaStore processing
+│   │   │   │   ├── domain/        # Domain models and repository interfaces
+│   │   │   │   ├── media/         # PlaybackService (Media3)
+│   │   │   │   └── presentation/  # Jetpack Compose UI and ViewModels
+│   │   └── test/                  # Unit tests
 │   └── build.gradle.kts
 ├── build.gradle.kts
 └── settings.gradle.kts
+
 ```
 
-## Kontribusi
+## Contributing
 
-Pengembangan dan perbaikan kode terbuka untuk publik. Diskusi dapat dilakukan melalui fitur Issues pada repositori ini.
+Code development and improvements are open to the public. Discussions can be conducted through the Issues feature in this repository.
+
+```
+
+```
